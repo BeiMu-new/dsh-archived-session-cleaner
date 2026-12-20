@@ -1,9 +1,26 @@
 {
-  "name": "@local/dsh-archived-session-cleaner",
+  "name": "dsh-archived-session-cleaner",
   "version": "1.1.0",
-  "private": true,
   "type": "module",
   "description": "Review and delete archived DSH sessions together with their recorded files, related sessions, tasks, attachments, and optionally created plugins.",
+  "author": "BeiMu-new",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "session-cleanup"
+  ],
+  "homepage": "https://github.com/BeiMu-new/dsh-archived-session-cleaner#readme",
+  "bugs": {
+    "url": "https://github.com/BeiMu-new/dsh-archived-session-cleaner/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BeiMu-new/dsh-archived-session-cleaner.git"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

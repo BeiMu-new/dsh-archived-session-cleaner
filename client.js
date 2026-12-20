@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-archived-session-cleaner',
+  id: 'dsh-archived-session-cleaner',
   factory(require) {
     const React = require('react')
     const h = React.createElement

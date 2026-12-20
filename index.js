@@ -6,7 +6,7 @@
  * is archived and idle, then removes the Session's own stored artifacts and
  * bookkeeping through the services that own them.
  *
- * @module @local/dsh-archived-session-cleaner
+ * @module dsh-archived-session-cleaner
  */
 
 import { readFile, rm, writeFile, mkdir } from 'node:fs/promises'

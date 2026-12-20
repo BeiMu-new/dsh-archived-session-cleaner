@@ -9,6 +9,20 @@
 
 要求 DSH `0.3.0-rc.4`（本插件实际构建和测试的版本）。界面、错误提示与插件元数据均提供中文和英文。
 
+### 安装
+
+**从 npm 安装（推荐）。** 在 DSH 的 **插件** 页面安装 `dsh-archived-session-cleaner@1.1.0`；也可以让具有插件管理权限的 Agent 调用 `plugin_manager` 的 `install_bundle`，目标为 `dsh-archived-session-cleaner@1.1.0`。安装完成后确认 bundle 已启用。安装或更新第三方插件会在本机 DSH 进程中运行其代码，请只安装您信任的来源。
+
+**直接从 GitHub 安装。** 本 DSH 版本也接受 Git 依赖规格，例如：
+
+```text
+github:BeiMu-new/dsh-archived-session-cleaner#v1.1.0
+```
+
+也可以使用完整提交号代替标签。用于长期部署时建议固定完整提交号；DSH 的 Git 更新功能要求完整 40 位提交号才能识别更新。仓库根目录就是 bundle 包目录，无需构建步骤或额外依赖。
+
+**从本地源码安装。** 在 DSH 的插件管理中使用该插件目录的绝对路径，或让 Agent 将 `install_bundle` 的 `target` 设为该目录。安装位置是 DSH 当前 profile；关闭或移除 bundle 不会撤销已经完成的删除。
+
 ### 使用方法
 
 1. 在侧边栏打开 **视图选项 → 全部对话（显示已归档）** 或 **仅显示已归档**，找到已归档的对话。
@@ -95,6 +109,20 @@ Host 从两类证据生成一份清单，并在确认时重新生成清单、逐
 An external plugin for DeepSeek Harness (DSH). It uses DSH's extension points and does not modify DSH itself. It adds **Delete archived session…** to an archived conversation's context menu, first shows a reviewable cleanup inventory, then permanently deletes the session and the related items you select.
 
 Requires DSH `0.3.0-rc.4` (the version this bundle was built and tested against). The interface, error messages and plugin metadata are available in Chinese and English.
+
+### Installation
+
+**From npm (recommended).** Install `dsh-archived-session-cleaner@1.1.0` from DSH's **Plugins** page, or have an Agent with plugin-management authority call `plugin_manager` with action `install_bundle` and target `dsh-archived-session-cleaner@1.1.0`. After installation, confirm that the bundle is enabled. Third-party plugins run in-process on your machine; install only sources you trust.
+
+**Directly from GitHub.** This DSH version also accepts Git dependency specs, for example:
+
+```text
+github:BeiMu-new/dsh-archived-session-cleaner#v1.1.0
+```
+
+A full commit hash may replace the tag. For long-lived deployments, pinning a full commit is recommended; DSH's Git update facility only recognizes updates for full 40-character commit pins. The repository root is the bundle package directory and requires no build step or extra dependencies.
+
+**From a local checkout.** Use the absolute path of the plugin directory in DSH's plugin manager, or give `install_bundle` that directory as its `target`. Installation applies to DSH's current profile; disabling or removing the bundle does not undo deletions already completed.
 
 ### Use
 
