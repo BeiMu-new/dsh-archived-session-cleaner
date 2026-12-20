@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Delete archived sessions",
+    "description": "Adds “Delete archived session…” to the context menu of an archived session. After you confirm, the saved conversation log, workspace assignment, and derived DSH metadata are permanently removed from this device. Only archived sessions can be deleted, and deletion cannot be undone. Workspace folders and their files are not changed, and shared attachments, child sessions, and other sessions are left alone. A session that was already live before this bundle was installed or updated may need one DSH restart before it can be deleted."
+  }
+}

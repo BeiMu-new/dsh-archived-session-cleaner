@@ -1,0 +1,2628 @@
+window.__ModuleLoader__.load({
+  id: '@local/dsh-archived-session-cleaner',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const NS = 'archivedSessionCleaner'
+    const INVENTORY_ROUTE = '/archived-session-cleaner/inventory'
+    const DELETE_ROUTE = '/archived-session-cleaner/delete'
+    const INVENTORY_TIMEOUT_MS = 90000
+    const DELETE_TIMEOUT_MS = 180000
+    const SUCCESS_NOTICE_MS = 12000
+    const SUCCESS_ICON_SIZE = 18
+
+    const dictionaries = {
+      en: {
+        'menu.delete': 'Delete archived session…',
+        'dialog.title': 'Delete archived session and its traces?',
+        'dialog.titleFailed': 'Couldn’t prepare deletion',
+        'dialog.close': 'Close',
+        'dialog.cancel': 'Cancel',
+        'dialog.untitled': 'Untitled session',
+        'dialog.targetLabel': 'Archived session',
+        'dialog.confirmSelected': 'Delete permanently ({count} selected)',
+        'dialog.confirmSessionOnly': 'Delete permanently (session only)',
+        'dialog.retrySelected': 'Retry deletion ({count} selected)',
+        'dialog.retrySessionOnly': 'Retry deletion (session only)',
+        'dialog.deleting': 'Deleting selected items…',
+
+        'loading.preparing': 'Preparing a review of recorded activity…',
+        'loading.retry': 'Retry loading',
+        'always.title': 'Always deleted with this session',
+        'always.log': 'Conversation log',
+        'always.metadata': 'DSH session metadata',
+        'always.assignment': 'Workspace and archive assignment',
+        'always.note': 'These are removed even when no optional items are selected.',
+        'warning.title': 'Permanent and unrecoverable',
+        'warning.body': 'Only checked actions run. Checked removals are permanent; checked restores replace the current version and cannot be undone. Everything you leave unchecked stays as it is—there is no hidden backup.',
+
+        'optional.title': 'Optional artifacts',
+        'optional.description': 'This list comes from activity recorded for this session. Choose individually what to remove or restore; unchecked items stay.',
+        'optional.restoreNote': 'Restore is opt-in: selecting a restore item brings back its pre-conversation version; it does not delete the current file. For modified items, the current file is kept unchanged unless you choose Restore.',
+        'optional.inventoryWarnings': 'Some recorded items couldn’t be checked. This list may be incomplete.',
+        'selection.selectAll': 'Select all',
+        'selection.clear': 'Clear selection',
+        'selection.summary': '{selected} of {total} selected',
+        'selection.noneSelectable': 'No selectable items',
+        'selection.groupProtected': '{count} protected',
+        'selection.pluginsNotice': 'Not selected automatically. Check a plugin only if you want it removed too.',
+        'selection.pluginsGroupAria': 'Plugins are checked individually and are never selected automatically.',
+        'selection.groupAria': 'Select or clear all optional items in {title}',
+        'selection.masterTitle': 'Selects or clears optional items other than plugins. Plugins must be checked individually.',
+
+        'badge.delete': 'Remove',
+        'badge.restore': 'Restore',
+        'badge.uninstall': 'Uninstall',
+        'badge.protected': 'Protected',
+        'badge.unavailable': 'Not selectable',
+        'badge.cleaner': 'This cleaner',
+        'item.untitled': 'Untitled item',
+        'item.selfSelected': 'This cleaner will finish removing itself after DSH restarts.',
+        'group.untitled': 'Other artifacts',
+        'empty.title': 'No generated artifacts were discovered',
+        'empty.body': 'Nothing in the recorded activity needs a separate decision here. The conversation and its DSH records will still be deleted if you continue. Nothing else on this device will be removed.',
+        'footer.sessionOnly': 'No optional items selected. Only the archived session will be deleted.',
+        'footer.selectedNote': 'Selected optional actions: {count}. Everything unchecked stays.',
+
+        'error.notArchived': 'Only archived sessions can be deleted. Archive this session first.',
+        'error.sessionLive': 'This session is still open in this DSH process. Restart DSH once, then try again.',
+        'error.sessionActive': 'This session still has running work. Wait for it to stop, then try again.',
+        'error.sessionCloseFailed': 'Couldn’t close the open session. Try again.',
+        'error.unsupportedStorage': 'This version of session storage does not support permanent deletion.',
+        'error.cacheCleanupFailed': 'Couldn’t clear the session metadata. Try again.',
+        'error.fileCleanupFailed': 'Couldn’t delete the saved session files. They may be in use by another process; try again.',
+        'error.recordCleanupFailed': 'The saved files were deleted, but cleaning up the session list failed. Try again to finish.',
+        'error.invalidSessionId': 'The session identifier was not accepted. Close this dialog and try again.',
+        'error.network': 'Couldn’t reach DSH. Check that DSH is still running, then try again.',
+        'error.networkTimeout': 'DSH did not answer in time. Check that it is still running, then retry loading the list.',
+        'error.artifactCleanupFailed': 'Some selected artifacts couldn’t be removed. Retry to finish; items already removed are not processed again.',
+        'error.restoreFailed': 'Couldn’t restore a selected artifact to its earlier version. Retry, or cancel and check the current file.',
+        'error.childCleanupFailed': 'Couldn’t clean up one or more child sessions. Retry to finish removing them.',
+        'error.taskCleanupFailed': 'Couldn’t clean up one or more tasks. Retry to finish removing them.',
+        'error.attachmentCleanupFailed': 'Couldn’t clean up one or more attachments. They may be in use by another process. Retry to finish removing them.',
+        'error.pluginCleanupFailed': 'Couldn’t finish removing one or more selected plugins. Retry to finish; if the cleaner itself was selected, it completes removal after DSH restarts.',
+        'error.inventoryFailed': 'Couldn’t prepare the list of session traces. Try loading it again.',
+        'error.resultUnconfirmedTimeout': 'DSH did not answer in time; deletion may still have completed. Refresh the session list and check whether the session is gone. Retrying is safe because already-removed items are not deleted twice.',
+        'error.resultUnconfirmedNetwork': 'The connection to DSH was interrupted before deletion was confirmed. It may still have completed. Refresh the session list and check whether the session is gone. Retrying is safe because already-removed items are not deleted twice.',
+        'error.resultUnconfirmed': 'DSH couldn’t confirm whether the last deletion request completed. It may still have completed. Refresh the session list and check whether the session is gone. Retrying is safe because already-removed items are not deleted twice.',
+        'error.staleSelection': 'The cleanup list is out of date. Close this dialog and reopen it before trying again.',
+        'error.generic': 'Couldn’t delete this archived session. Try again.',
+
+        'notice.dismiss': 'Dismiss notification',
+        'notice.deleted': 'Archived session deleted.',
+        'notice.alreadyDeleted': 'The archived session was already deleted.',
+        'notice.pendingRestart': 'The cleaner will finish removing itself after DSH restarts.',
+        'notice.warningTitle': 'Cleanup incomplete',
+        'notice.partial': 'The archived session was deleted, but some selected items were not removed.',
+        'notice.refreshFailed': 'The archived session was deleted, but DSH couldn’t refresh the session list. It may still show the deleted session.',
+        'notice.completed': 'Completed',
+        'notice.notRemoved': 'Not removed',
+        'notice.warnings': 'Warnings',
+        'notice.unknownCode': 'unknown code',
+        'notice.countItem': '{label}: {count}',
+        'count.files': 'files',
+        'count.folders': 'folders',
+        'count.restores': 'restored',
+        'count.children': 'child sessions',
+        'count.tasks': 'tasks',
+        'count.attachments': 'attachments',
+        'count.plugins': 'plugins',
+      },
+      zh: {
+        'menu.delete': '删除已归档会话…',
+        'dialog.title': '删除已归档会话及其相关记录？',
+        'dialog.titleFailed': '无法准备删除操作',
+        'dialog.close': '关闭',
+        'dialog.cancel': '取消',
+        'dialog.untitled': '未命名会话',
+        'dialog.targetLabel': '已归档会话',
+        'dialog.confirmSelected': '永久删除（已选 {count} 项）',
+        'dialog.confirmSessionOnly': '永久删除（仅会话）',
+        'dialog.retrySelected': '重试删除（已选 {count} 项）',
+        'dialog.retrySessionOnly': '重试删除（仅会话）',
+        'dialog.deleting': '正在删除所选项目…',
+
+        'loading.preparing': '正在检查已记录的活动，准备清理清单…',
+        'loading.retry': '重试加载',
+        'always.title': '将随会话一起删除',
+        'always.log': '对话记录',
+        'always.metadata': 'DSH 会话元数据',
+        'always.assignment': '工作区与归档归属',
+        'always.note': '即使没有选择任何可选项目，这些内容也会被删除。',
+        'warning.title': '永久删除，无法恢复',
+        'warning.body': '只会执行您勾选的操作。勾选的移除是永久性的；勾选的恢复会替换当前版本，同样无法撤销。未勾选的内容都会原样保留，不会留下隐藏备份。',
+
+        'optional.title': '可选的处理项目',
+        'optional.description': '此列表来自该会话记录的活动。请逐项选择要移除或恢复的内容；未勾选的项目会保留。',
+        'optional.restoreNote': '恢复需要手动勾选：勾选恢复项目会还原对话前的版本，而不是删除当前文件。对于已修改的项目，除非选择“恢复”，否则当前文件会保持不变。',
+        'optional.inventoryWarnings': '部分已记录的项目无法检查，此列表可能不完整。',
+        'selection.selectAll': '全选',
+        'selection.clear': '清除选择',
+        'selection.summary': '已选 {selected} / {total} 项',
+        'selection.noneSelectable': '没有可选择的项目',
+        'selection.groupProtected': '{count} 项受保护',
+        'selection.pluginsNotice': '不会自动选中插件。只有确实要一并移除某个插件时，才请勾选它。',
+        'selection.pluginsGroupAria': '插件必须逐项勾选，绝不会自动选中。',
+        'selection.groupAria': '全选或清除“{title}”中的所有可选项目',
+        'selection.masterTitle': '全选或清除除插件外的可选项目。插件必须逐项勾选。',
+
+        'badge.delete': '移除',
+        'badge.restore': '恢复',
+        'badge.uninstall': '卸载',
+        'badge.protected': '受保护',
+        'badge.unavailable': '不可选择',
+        'badge.cleaner': '此清理器',
+        'item.untitled': '未命名项目',
+        'item.selfSelected': 'DSH 重启后，此清理器会完成自身的移除。',
+        'group.untitled': '其他项目',
+        'empty.title': '未发现生成的文件或相关产物',
+        'empty.body': '记录的活动里没有需要在这里单独处理的内容。如果继续，对话及其 DSH 记录仍会被删除；此设备上的其他内容不会被移除。',
+        'footer.sessionOnly': '未选择可选项目，仅会删除已归档会话。',
+        'footer.selectedNote': '已选择 {count} 项可选操作；未勾选的内容会保留。',
+
+        'error.notArchived': '只能删除已归档的会话。请先归档此会话。',
+        'error.sessionLive': '此会话仍在当前 DSH 进程中打开。请先重启一次 DSH，然后重试删除。',
+        'error.sessionActive': '此会话仍有正在运行的工作。请等待它停止，然后重试。',
+        'error.sessionCloseFailed': '无法关闭已打开的会话。请重试。',
+        'error.unsupportedStorage': '此版本的会话存储不支持永久删除。',
+        'error.cacheCleanupFailed': '无法清除会话元数据。请重试。',
+        'error.fileCleanupFailed': '无法删除已保存的会话文件，它们可能正被其他进程占用。请重试。',
+        'error.recordCleanupFailed': '已保存的文件已删除，但清理会话列表失败。请重试以完成清理。',
+        'error.invalidSessionId': '会话标识符未被接受。请关闭此对话框后重试。',
+        'error.network': '无法连接到 DSH。请确认 DSH 仍在运行，然后重试。',
+        'error.networkTimeout': 'DSH 未及时响应。请确认它仍在运行，然后重试加载列表。',
+        'error.artifactCleanupFailed': '部分所选产物未能清理。请重试以完成清理；已移除的项目不会重复处理。',
+        'error.restoreFailed': '无法将所选项目恢复到之前的版本。请重试，或取消后检查当前文件。',
+        'error.childCleanupFailed': '无法清理一个或多个子会话。请重试以完成移除。',
+        'error.taskCleanupFailed': '无法清理一个或多个任务。请重试以完成移除。',
+        'error.attachmentCleanupFailed': '无法清理一个或多个附件，它们可能正被其他进程占用。请重试以完成移除。',
+        'error.pluginCleanupFailed': '无法完成一个或多个所选插件的卸载。请重试以完成清理；如果选中的是清理器自身，它会在 DSH 重启后完成移除。',
+        'error.inventoryFailed': '无法准备会话相关记录的列表。请重试加载。',
+        'error.resultUnconfirmedTimeout': 'DSH 未及时响应，删除可能仍然已经完成。请刷新会话列表，确认该会话是否已消失。可以安全重试，因为已移除的项目不会被再次删除。',
+        'error.resultUnconfirmedNetwork': '与 DSH 的连接在确认删除前中断，删除可能仍然已经完成。请刷新会话列表，确认该会话是否已消失。可以安全重试，因为已移除的项目不会被再次删除。',
+        'error.resultUnconfirmed': 'DSH 无法确认上一次删除请求是否完成，删除可能仍然已经发生。请刷新会话列表，确认该会话是否已消失。可以安全重试，因为已移除的项目不会被再次删除。',
+        'error.staleSelection': '清理列表已过期。请关闭此对话框并重新打开，查看最新的选择。',
+        'error.generic': '无法删除此已归档会话。请重试。',
+
+        'notice.dismiss': '关闭通知',
+        'notice.deleted': '已删除归档会话。',
+        'notice.alreadyDeleted': '该归档会话此前已被删除。',
+        'notice.pendingRestart': 'DSH 重启后，清理器会完成自身的移除。',
+        'notice.warningTitle': '部分清理未完成',
+        'notice.partial': '归档会话已删除，但部分所选项目未能移除。',
+        'notice.refreshFailed': '归档会话已删除，但 DSH 无法刷新会话列表，列表中可能仍显示该会话。',
+        'notice.completed': '已完成',
+        'notice.notRemoved': '未移除',
+        'notice.warnings': '警告数',
+        'notice.unknownCode': '未知代码',
+        'notice.countItem': '{label}：{count}',
+        'count.files': '文件',
+        'count.folders': '文件夹',
+        'count.restores': '已恢复',
+        'count.children': '子会话',
+        'count.tasks': '任务',
+        'count.attachments': '附件',
+        'count.plugins': '插件',
+      },
+    }
+
+    const ERROR_KEYS = {
+      NOT_ARCHIVED: 'error.notArchived',
+      SESSION_LIVE: 'error.sessionLive',
+      SESSION_ACTIVE: 'error.sessionActive',
+      SESSION_CLOSE_FAILED: 'error.sessionCloseFailed',
+      UNSUPPORTED_STORAGE: 'error.unsupportedStorage',
+      CACHE_CLEANUP_FAILED: 'error.cacheCleanupFailed',
+      FILE_CLEANUP_FAILED: 'error.fileCleanupFailed',
+      RECORD_CLEANUP_FAILED: 'error.recordCleanupFailed',
+      INVALID_SESSION_ID: 'error.invalidSessionId',
+      INVALID_REQUEST: 'error.invalidSessionId',
+      NETWORK_ERROR: 'error.network',
+      ARTIFACT_CLEANUP_FAILED: 'error.artifactCleanupFailed',
+      RESTORE_FAILED: 'error.restoreFailed',
+      CHILD_CLEANUP_FAILED: 'error.childCleanupFailed',
+      TASK_CLEANUP_FAILED: 'error.taskCleanupFailed',
+      ATTACHMENT_CLEANUP_FAILED: 'error.attachmentCleanupFailed',
+      PLUGIN_CLEANUP_FAILED: 'error.pluginCleanupFailed',
+      INVENTORY_FAILED: 'error.inventoryFailed',
+      STALE_SELECTION: 'error.staleSelection',
+      GENERIC: 'error.generic',
+    }
+
+    const ACTIONS = ['delete', 'restore', 'uninstall', 'none']
+    const REMOVED_KEYS = ['files', 'folders', 'restores', 'children', 'tasks', 'attachments', 'plugins']
+    const ACTION_BADGES = {
+      delete: 'badge.delete',
+      restore: 'badge.restore',
+      uninstall: 'badge.uninstall',
+      none: 'badge.protected',
+    }
+
+    const CSS = `
+.dsh-asc-menu-item {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--dsh-menu-row-height, 34px);
+  margin-top: 5px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--dsw-radius-md, 8px);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-state-error-primary);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.dsh-asc-menu-item::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -3px;
+  height: 1px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 24%, transparent);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .dsh-asc-menu-item:hover {
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 11%, transparent);
+  }
+}
+.dsh-asc-menu-item:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-error-primary);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 15%, transparent);
+}
+.dsh-asc-menu-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: currentColor;
+}
+.dsh-asc-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-asc-root {
+  pointer-events: auto;
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.dsh-asc-mask {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 64%, transparent);
+  backdrop-filter: blur(5px);
+}
+.dsh-asc-dialog {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(820px, calc(100vw - 32px));
+  max-height: min(88vh, 900px);
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 18px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent);
+}
+.dsh-asc-dialog:focus {
+  outline: none;
+}
+.dsh-asc-header {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 24px 12px;
+}
+.dsh-asc-heading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.dsh-asc-icon-tile {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 24%, transparent);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+.dsh-asc-warning-icon {
+  flex: none;
+  display: block;
+  width: 21px;
+  height: 21px;
+  color: currentColor;
+}
+.dsh-asc-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+@media (hover: hover) {
+  .dsh-asc-close:hover:not([aria-disabled='true']) {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+.dsh-asc-close:focus-visible,
+.dsh-asc-button:focus-visible,
+.dsh-asc-toggle:focus-visible,
+.dsh-asc-notice-dismiss:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.dsh-asc-close[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.dsh-asc-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 24px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-secondary) 42%, transparent) transparent;
+}
+.dsh-asc-scroll::-webkit-scrollbar { width: 10px; }
+.dsh-asc-scroll::-webkit-scrollbar-track { background: transparent; }
+.dsh-asc-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 42%, transparent);
+  background-clip: padding-box;
+}
+.dsh-asc-target {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 64%, transparent);
+}
+.dsh-asc-target-label {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-asc-target-title {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-danger {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);
+  border-left: 3px solid var(--dsw-alias-state-error-primary);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+}
+.dsh-asc-danger-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-state-error-primary);
+}
+.dsh-asc-danger-text {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-always {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 28%, transparent);
+}
+.dsh-asc-always-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-always-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-error-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-error-primary) 15%, transparent);
+}
+.dsh-asc-always-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dsh-asc-always-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-layer-1));
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-always-chip::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-error-primary);
+}
+.dsh-asc-always-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-asc-optional-head { margin: 0 0 10px; }
+.dsh-asc-optional-title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-optional-desc {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-optional-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 22%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-optional-note-warn {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 26%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, transparent);
+}
+.dsh-asc-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  box-sizing: border-box;
+  min-height: 46px;
+  margin: 0 0 10px;
+  padding: 7px 9px 7px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 64%, transparent);
+}
+.dsh-asc-master {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 6px 0 2px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  user-select: none;
+}
+.dsh-asc-master:has(.dsh-asc-checkbox:disabled) {
+  cursor: not-allowed;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-asc-checkbox {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--dsw-alias-brand-primary);
+  cursor: pointer;
+}
+.dsh-asc-checkbox:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.dsh-asc-checkbox:disabled { cursor: not-allowed; }
+.dsh-asc-selection-count {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 10%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+.dsh-asc-clear {
+  flex: none;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .dsh-asc-clear:hover:not([aria-disabled='true']) {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+.dsh-asc-clear:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.dsh-asc-clear[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.dsh-asc-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
+}
+.dsh-asc-alert-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--dsw-alias-state-error-primary);
+}
+.dsh-asc-alert-text {
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-work-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 24%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-spinner {
+  flex: none;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: dsh-asc-spin 0.8s linear infinite;
+}
+.dsh-asc-spinner-large {
+  width: 28px;
+  height: 28px;
+  border-width: 3px;
+}
+.dsh-asc-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dsh-asc-group {
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 22%, transparent);
+}
+.dsh-asc-group-head {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 5px 8px 5px 7px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 42%, transparent);
+}
+.dsh-asc-group-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-height: 34px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.dsh-asc-group-check:has(.dsh-asc-checkbox:disabled) { cursor: not-allowed; }
+.dsh-asc-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 4px 4px 2px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+}
+@media (hover: hover) {
+  .dsh-asc-toggle:hover:not([aria-disabled='true']) {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+  }
+}
+.dsh-asc-toggle:focus-visible { outline-offset: -2px; }
+.dsh-asc-toggle[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+.dsh-asc-group-accent {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 0 2px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-error-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-error-primary) 15%, transparent);
+}
+.dsh-asc-group-restore .dsh-asc-group-accent {
+  background: var(--dsw-alias-state-warn-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 15%, transparent);
+}
+.dsh-asc-group-plugins .dsh-asc-group-accent {
+  background: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 15%, transparent);
+}
+.dsh-asc-group-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-group-count {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 10%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+.dsh-asc-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  transform: rotate(-90deg);
+  transition: transform 140ms ease;
+}
+.dsh-asc-chevron-open { transform: rotate(0deg); }
+.dsh-asc-group-body {
+  padding: 0 8px 4px 12px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+.dsh-asc-group-desc {
+  margin: 10px 4px 8px 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-plugin-note {
+  margin: 0 4px 8px 2px;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 20%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-items { display: flex; flex-direction: column; }
+.dsh-asc-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 10px 6px 10px 3px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dsh-asc-item + .dsh-asc-item {
+  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 76%, transparent);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+@media (hover: hover) {
+  .dsh-asc-item:hover:not(.dsh-asc-item-disabled) {
+    background: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent);
+  }
+}
+.dsh-asc-item:has(.dsh-asc-checkbox:checked) {
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 5%, transparent);
+}
+.dsh-asc-item-disabled { cursor: not-allowed; }
+.dsh-asc-item-disabled .dsh-asc-checkbox { opacity: 0.5; }
+.dsh-asc-item-checkbox { margin-top: 2px; }
+.dsh-asc-item-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dsh-asc-item-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+  min-width: 0;
+}
+.dsh-asc-item-title {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-item-disabled .dsh-asc-item-title { color: var(--dsw-alias-label-secondary); }
+.dsh-asc-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 6px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+.dsh-asc-badge-delete,
+.dsh-asc-badge-uninstall {
+  color: var(--dsw-alias-state-error-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 20%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+}
+.dsh-asc-badge-restore {
+  color: var(--dsw-alias-state-warn-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 24%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
+}
+.dsh-asc-badge-protected {
+  color: var(--dsw-alias-state-success-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 22%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
+}
+.dsh-asc-badge-unavailable,
+.dsh-asc-badge-host {
+  color: var(--dsw-alias-label-secondary);
+  border-color: var(--dsw-alias-border-l1);
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 10%, transparent);
+}
+.dsh-asc-badge-cleaner {
+  color: var(--dsw-alias-brand-primary);
+  border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 22%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
+}
+.dsh-asc-size {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+.dsh-asc-subtitle {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-path {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-reason {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-self-note {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-state-warn-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  margin: 2px 0 0;
+  padding: 28px 24px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 22%, transparent);
+  text-align: center;
+}
+.dsh-asc-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  margin-bottom: 2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 11%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+.dsh-asc-empty-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-empty-body {
+  max-width: 560px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 230px;
+  padding: 28px 24px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 22%, transparent);
+  text-align: center;
+}
+.dsh-asc-state > .dsh-asc-alert {
+  align-self: stretch;
+  margin: 0;
+  padding: 15px 16px;
+  border-radius: 11px;
+  text-align: left;
+}
+.dsh-asc-state > .dsh-asc-alert .dsh-asc-alert-icon { width: 20px; height: 20px; }
+.dsh-asc-state > .dsh-asc-alert .dsh-asc-alert-text { font-size: 14px; line-height: 22px; }
+.dsh-asc-state-title {
+  max-width: 560px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 26%, transparent);
+}
+.dsh-asc-footer-note {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.dsh-asc-button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 8px);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+@media (hover: hover) {
+  .dsh-asc-button:hover:not([aria-disabled='true']) {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+  }
+}
+.dsh-asc-button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.dsh-asc-button-primary {
+  border-color: transparent;
+  background: var(--dsw-alias-brand-primary);
+  color: #fff;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .dsh-asc-button-primary:hover:not([aria-disabled='true']) {
+    background: color-mix(in srgb, var(--dsw-alias-brand-primary) 88%, var(--dsw-alias-label-primary));
+  }
+}
+.dsh-asc-button-danger {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 74%, transparent);
+  background: var(--dsw-alias-state-error-primary);
+  /* Explicit ink keeps the label readable on the bright error accent. */
+  color: #1b1115;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .dsh-asc-button-danger:hover:not([aria-disabled='true']) {
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-label-primary));
+  }
+}
+.dsh-asc-button-danger[aria-disabled='true'] { opacity: 0.64; }
+
+.dsh-asc-notice {
+  pointer-events: auto;
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1150;
+  box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px));
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 12px 13px 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-left: 3px solid var(--dsw-alias-state-success-primary);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--dsw-alias-bg-base) 45%, transparent);
+}
+.dsh-asc-notice-warning { border-left-color: var(--dsw-alias-state-warn-primary); }
+.dsh-asc-notice-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--dsw-alias-state-success-primary);
+}
+.dsh-asc-notice-warning .dsh-asc-notice-icon { color: var(--dsw-alias-state-warn-primary); }
+.dsh-asc-notice-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-notice-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-notice-text {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-notice-meta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-asc-notice-dismiss {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -3px -3px 0;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--dsw-alias-label-secondary);
+}
+@media (hover: hover) {
+  .dsh-asc-notice-dismiss:hover {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+.dsh-asc-notice-dismiss:focus-visible { outline-offset: 1px; }
+
+@keyframes dsh-asc-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-asc-spinner { animation: none; }
+  .dsh-asc-menu-item,
+  .dsh-asc-close,
+  .dsh-asc-chevron,
+  .dsh-asc-button { transition: none; }
+}
+@media (max-width: 560px) {
+  .dsh-asc-header { padding: 18px 16px 10px; gap: 10px; }
+  .dsh-asc-heading { gap: 10px; }
+  .dsh-asc-title { font-size: 18px; line-height: 26px; }
+  .dsh-asc-scroll { padding: 2px 16px 16px; }
+  .dsh-asc-footer { padding: 12px 16px; gap: 10px; }
+  .dsh-asc-footer-note { flex-basis: 100%; }
+  .dsh-asc-actions { width: 100%; }
+  .dsh-asc-actions .dsh-asc-button { flex: 1 1 auto; }
+  .dsh-asc-state { padding: 24px 16px; }
+  .dsh-asc-empty { padding: 24px 16px; }
+  .dsh-asc-notice { right: 16px; bottom: 16px; }
+}
+`
+
+    function TrashIcon({ className }) {
+      return h('svg', {
+        className,
+        viewBox: '0 0 16 16',
+        width: 14,
+        height: 14,
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M2.5 4.5h11M6 4.5V3.2c0-.39.31-.7.7-.7h2.6c.39 0 .7.31.7.7v1.3M4 4.5l.65 8.15c.06.78.72 1.35 1.5 1.35h3.7c.78 0 1.44-.57 1.5-1.35L12 4.5M6.6 7v4.2M9.4 7v4.2',
+          stroke: 'currentColor',
+          strokeWidth: 1.5,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    function WarningIcon({ className }) {
+      return h('svg', {
+        className,
+        viewBox: '0 0 24 24',
+        width: 20,
+        height: 20,
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M12 3.6 22 20H2L12 3.6Z',
+          stroke: 'currentColor',
+          strokeWidth: 1.8,
+          strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'M12 9.2v5.1',
+          stroke: 'currentColor',
+          strokeWidth: 1.8,
+          strokeLinecap: 'round',
+        }),
+        h('circle', { cx: 12, cy: 17.1, r: 1.05, fill: 'currentColor' }),
+      )
+    }
+
+    function CloseIcon() {
+      return h('svg', {
+        viewBox: '0 0 14 14',
+        width: 14,
+        height: 14,
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M3 3l8 8M11 3l-8 8',
+          stroke: 'currentColor',
+          strokeWidth: 1.5,
+          strokeLinecap: 'round',
+        }),
+      )
+    }
+
+    function ChevronIcon({ className }) {
+      return h('svg', {
+        className,
+        viewBox: '0 0 16 16',
+        width: 16,
+        height: 16,
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M4 6l4 4 4-4',
+          stroke: 'currentColor',
+          strokeWidth: 1.6,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    function SuccessIcon({ className }) {
+      return h('svg', {
+        className,
+        viewBox: '0 0 20 20',
+        width: SUCCESS_ICON_SIZE,
+        height: SUCCESS_ICON_SIZE,
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('circle', {
+          cx: 10,
+          cy: 10,
+          r: 8,
+          stroke: 'currentColor',
+          strokeWidth: 1.6,
+        }),
+        h('path', {
+          d: 'M6.2 10.2l2.5 2.5 5.2-5.4',
+          stroke: 'currentColor',
+          strokeWidth: 1.7,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    function isSelectable(item, group) {
+      return item.disabled !== true && item.action !== 'none'
+    }
+
+    // Plugins are deliberately excluded from every bulk/default selection path.
+    function isAutoEligible(item, group) {
+      return isSelectable(item, group) && item.action !== 'uninstall' && group.id !== 'plugins'
+    }
+
+    function normalizeInventory(raw, expectedSessionId) {
+      if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.groups)) return null
+      if (typeof raw.sessionId !== 'string' || raw.sessionId !== expectedSessionId) return null
+      const groups = []
+      for (const sourceGroup of raw.groups) {
+        if (sourceGroup === null || typeof sourceGroup !== 'object' || !Array.isArray(sourceGroup.items)) continue
+        const items = []
+        for (const sourceItem of sourceGroup.items) {
+          if (sourceItem === null || typeof sourceItem !== 'object' || typeof sourceItem.id !== 'string' || sourceItem.id.length === 0) continue
+          const action = ACTIONS.includes(sourceItem.action) ? sourceItem.action : 'none'
+          const disabled = sourceItem.disabled === true
+          items.push({
+            id: sourceItem.id,
+            action,
+            title: typeof sourceItem.title === 'string' ? sourceItem.title : '',
+            subtitle: typeof sourceItem.subtitle === 'string' ? sourceItem.subtitle : '',
+            path: typeof sourceItem.path === 'string' ? sourceItem.path : '',
+            displayPath: typeof sourceItem.displayPath === 'string' ? sourceItem.displayPath : '',
+            size: typeof sourceItem.size === 'number' && Number.isFinite(sourceItem.size) && sourceItem.size >= 0 ? sourceItem.size : undefined,
+            badge: typeof sourceItem.badge === 'string' ? sourceItem.badge : '',
+            reason: typeof sourceItem.reason === 'string' ? sourceItem.reason : '',
+            defaultSelected: sourceItem.defaultSelected === true && !disabled && action !== 'none',
+            disabled,
+            self: sourceItem.self === true,
+          })
+        }
+        if (items.length === 0) continue
+        groups.push({
+          id: typeof sourceGroup.id === 'string' && sourceGroup.id.length > 0 ? sourceGroup.id : 'other',
+          kind: sourceGroup.kind === 'restore' ? 'restore' : 'delete',
+          title: typeof sourceGroup.title === 'string' ? sourceGroup.title : '',
+          description: typeof sourceGroup.description === 'string' ? sourceGroup.description : '',
+          items,
+        })
+      }
+      return {
+        sessionId: raw.sessionId,
+        title: typeof raw.title === 'string' ? raw.title : '',
+        generatedAt: typeof raw.generatedAt === 'number' && Number.isFinite(raw.generatedAt) ? raw.generatedAt : 0,
+        warnings: Array.isArray(raw.warnings) ? raw.warnings.filter(item => item !== null).map(item => ({ code: typeof item.code === 'string' ? item.code : '' })) : [],
+        groups,
+      }
+    }
+
+    function defaultSelection(inventory) {
+      const selected = new Set()
+      for (const group of inventory.groups) {
+        for (const item of group.items) {
+          if (isAutoEligible(item, group) && item.defaultSelected === true) selected.add(item.id)
+        }
+      }
+      return selected
+    }
+
+    function findItem(inventory, id) {
+      for (const group of inventory.groups) {
+        for (const item of group.items) {
+          if (item.id === id) return { group, item }
+        }
+      }
+      return null
+    }
+
+    function sanitizedSelection(inventory, selectedIds) {
+      const ids = []
+      const seen = new Set()
+      for (const group of inventory.groups) {
+        for (const item of group.items) {
+          if (isSelectable(item, group) && selectedIds.has(item.id) && !seen.has(item.id)) {
+            seen.add(item.id)
+            ids.push(item.id)
+          }
+        }
+      }
+      return ids
+    }
+
+    function formatBytes(bytes) {
+      if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return ''
+      if (bytes < 1024) return `${Math.round(bytes)} B`
+      const units = ['KB', 'MB', 'GB', 'TB', 'PB']
+      let value = bytes / 1024
+      let index = 0
+      while (value >= 1024 && index < units.length - 1) {
+        value /= 1024
+        index += 1
+      }
+      const rounded = value >= 100 ? Math.round(value) : value >= 10 ? Math.round(value * 10) / 10 : Math.round(value * 100) / 100
+      return `${rounded} ${units[index]}`
+    }
+
+    function errorKeyFor(code, scope, variant) {
+      if (code === 'RESULT_UNCONFIRMED') {
+        if (variant === 'timeout') return 'error.resultUnconfirmedTimeout'
+        if (variant === 'network') return 'error.resultUnconfirmedNetwork'
+        return 'error.resultUnconfirmed'
+      }
+      if (code === 'NETWORK_ERROR' && variant === 'timeout') return 'error.networkTimeout'
+      if (code === 'GENERIC' && scope === 'inventory') return 'error.inventoryFailed'
+      if (typeof code === 'string' && ERROR_KEYS[code] !== undefined) return ERROR_KEYS[code]
+      return scope === 'inventory' ? 'error.inventoryFailed' : 'error.generic'
+    }
+
+    function parseRemoved(raw) {
+      const counts = {}
+      if (raw === null || typeof raw !== 'object') return counts
+      for (const key of REMOVED_KEYS) {
+        const value = raw[key]
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) counts[key] = Math.floor(value)
+      }
+      return counts
+    }
+
+    function normalizeSkippedCode(code) {
+      if (typeof code !== 'string') return null
+      const value = code.trim()
+      return /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : null
+    }
+
+    function summarizeSkipped(raw) {
+      if (!Array.isArray(raw) || raw.length === 0) return { total: 0, codes: [], omitted: 0 }
+      const counts = new Map()
+      for (const entry of raw) {
+        const normalized = entry !== null && typeof entry === 'object' ? normalizeSkippedCode(entry.code) : null
+        const code = normalized || 'UNKNOWN'
+        counts.set(code, (counts.get(code) || 0) + 1)
+      }
+      const all = Array.from(counts.entries())
+      return { total: raw.length, codes: all.slice(0, 8), omitted: Math.max(0, all.length - 8) }
+    }
+
+    function createController(refreshSessions) {
+      let state = {
+        target: null,
+        phase: 'idle',
+        inventory: null,
+        selectedIds: new Set(),
+        errorCode: null,
+        errorDetail: '',
+        errorScope: null,
+        errorVariant: null,
+        closeReason: null,
+        notice: null,
+      }
+      let generation = 0
+      let activeAbort = null
+      let disposed = false
+      let noticeSequence = 0
+      let noticeTimer
+      const listeners = new Set()
+
+      const publish = (patch) => {
+        if (disposed) return
+        state = { ...state, ...patch }
+        for (const listener of [...listeners]) {
+          try { listener() } catch (error) { console.error('[archived-session-cleaner] listener failed:', error) }
+        }
+      }
+
+      const abortActive = () => {
+        const abort = activeAbort
+        activeAbort = null
+        if (abort !== null) {
+          try { abort.abort() } catch (error) { console.warn('[archived-session-cleaner] could not abort request:', error) }
+        }
+      }
+
+      const clearNoticeTimer = () => {
+        if (noticeTimer !== undefined) {
+          clearTimeout(noticeTimer)
+          noticeTimer = undefined
+        }
+      }
+
+      const isCurrent = (token) => !disposed && token === generation
+
+      const logFailure = (label, code, detail, extra) => {
+        if (extra !== undefined) console.warn(label, code, detail, extra)
+        else console.warn(label, code, detail)
+      }
+
+      const showNotice = (notice) => {
+        clearNoticeTimer()
+        noticeSequence += 1
+        const stored = { ...notice, id: noticeSequence }
+        publish({
+          target: null,
+          phase: 'idle',
+          inventory: null,
+          selectedIds: new Set(),
+          errorCode: null,
+          errorDetail: '',
+          errorScope: null,
+          errorVariant: null,
+          closeReason: 'success',
+          notice: stored,
+        })
+        // Successful cleanups are the only self-dismissing notices. Warnings
+        // remain until the user dismisses them.
+        if (stored.kind === 'success') {
+          noticeTimer = setTimeout(() => {
+            noticeTimer = undefined
+            if (disposed) return
+            if (state.notice !== null && state.notice.id === stored.id) publish({ notice: null })
+          }, SUCCESS_NOTICE_MS)
+        }
+      }
+
+      const failInventory = (code, variant, detail) => {
+        publish({
+          phase: 'review',
+          inventory: null,
+          selectedIds: new Set(),
+          errorCode: code,
+          errorVariant: variant || null,
+          errorScope: 'inventory',
+          errorDetail: detail || '',
+        })
+      }
+
+      const loadInventory = async (token, target) => {
+        const abort = new AbortController()
+        activeAbort = abort
+        let timedOut = false
+        const timeout = setTimeout(() => {
+          timedOut = true
+          try { abort.abort() } catch (error) { console.warn('[archived-session-cleaner] inventory abort failed:', error) }
+        }, INVENTORY_TIMEOUT_MS)
+        try {
+          let response
+          try {
+            response = await fetch(INVENTORY_ROUTE, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                accept: 'application/json',
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify({ sessionId: target.sessionId, locale: document.documentElement.lang || navigator.language || 'zh-CN' }),
+              signal: abort.signal,
+            })
+          } catch (error) {
+            if (!isCurrent(token)) return
+            console.warn('[archived-session-cleaner] inventory request failed:', error)
+            failInventory('NETWORK_ERROR', timedOut ? 'timeout' : 'network', error instanceof Error ? error.message : String(error))
+            return
+          }
+          if (!isCurrent(token)) return
+          let payload = null
+          try { payload = await response.json() } catch { payload = null }
+          if (!isCurrent(token)) return
+          if (!response.ok || payload === null || typeof payload !== 'object' || payload.ok !== true) {
+            const explicitCode = typeof payload?.error?.code === 'string'
+            const code = explicitCode ? payload.error.code : (response.ok ? (timedOut ? 'NETWORK_ERROR' : 'INVENTORY_FAILED') : 'GENERIC')
+            const detail = typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+            logFailure('[archived-session-cleaner] inventory rejected:', code, detail, payload?.error?.details)
+            failInventory(timedOut && !explicitCode ? 'NETWORK_ERROR' : code, timedOut && !explicitCode ? 'timeout' : null, detail)
+            return
+          }
+          const inventory = normalizeInventory(payload.inventory, target.sessionId)
+          if (inventory === null) {
+            console.warn('[archived-session-cleaner] inventory response was not usable for this session')
+            failInventory('INVENTORY_FAILED', null, 'Invalid inventory envelope')
+            return
+          }
+          publish({
+            phase: 'review',
+            inventory,
+            selectedIds: defaultSelection(inventory),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+        } finally {
+          clearTimeout(timeout)
+          if (activeAbort === abort) activeAbort = null
+        }
+      }
+
+      const toggleIds = (ids) => {
+        if (!ids.length) return
+        const next = new Set(state.selectedIds)
+        const allSelected = ids.every(id => next.has(id))
+        for (const id of ids) {
+          if (allSelected) next.delete(id)
+          else next.add(id)
+        }
+        publish({ selectedIds: next })
+      }
+
+      const refreshSerially = async (token, attempts) => {
+        let lastFailed = false
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+          if (!isCurrent(token)) return { stale: true, failed: lastFailed }
+          try {
+            await refreshSessions()
+            lastFailed = false
+          } catch (error) {
+            lastFailed = true
+            console.warn(`[archived-session-cleaner] session list refresh ${attempt + 1} failed:`, error)
+          }
+          if (!isCurrent(token)) return { stale: true, failed: lastFailed }
+        }
+        return { stale: false, failed: lastFailed }
+      }
+
+      const failDelete = async (token, variant, error) => {
+        console.warn('[archived-session-cleaner] deletion could not be confirmed:', error instanceof Error ? `${error.name}: ${error.message}` : String(error))
+        // The server may already have committed part or all of the operation.
+        // Refresh before returning control, then keep the reviewed selection.
+        await refreshSerially(token, 1)
+        if (!isCurrent(token)) return
+        publish({
+          phase: 'review',
+          errorCode: 'RESULT_UNCONFIRMED',
+          errorVariant: variant || null,
+          errorScope: 'delete',
+          errorDetail: error instanceof Error ? `${error.name}: ${error.message}` : String(error || ''),
+        })
+      }
+
+      return {
+        getState: () => state,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        open(target) {
+          if (disposed || target === null || typeof target !== 'object' || typeof target.sessionId !== 'string' || state.phase === 'deleting') return
+          generation += 1
+          const token = generation
+          abortActive()
+          const returnFocus = target.returnFocus !== null && typeof target.returnFocus === 'object' && typeof target.returnFocus.focus === 'function'
+            ? target.returnFocus
+            : null
+          const nextTarget = {
+            sessionId: target.sessionId,
+            displayTitle: typeof target.displayTitle === 'string' ? target.displayTitle : '',
+            returnFocus,
+          }
+          publish({
+            target: nextTarget,
+            phase: 'loading',
+            inventory: null,
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+            closeReason: null,
+          })
+          void loadInventory(token, nextTarget)
+        },
+        cancel() {
+          if (disposed || state.phase === 'deleting') return
+          generation += 1
+          abortActive()
+          publish({
+            target: null,
+            phase: 'idle',
+            inventory: null,
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+            closeReason: 'cancel',
+          })
+        },
+        retryInventory() {
+          if (disposed || state.target === null || state.inventory !== null || state.errorScope !== 'inventory') return
+          generation += 1
+          const token = generation
+          abortActive()
+          const target = state.target
+          publish({
+            phase: 'loading',
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+          void loadInventory(token, target)
+        },
+        toggleItem(id, checked) {
+          if (disposed || state.phase !== 'review' || state.inventory === null) return
+          const found = findItem(state.inventory, id)
+          if (found === null || !isSelectable(found.item, found.group)) return
+          const want = checked === true
+          if (state.selectedIds.has(id) === want) return
+          const next = new Set(state.selectedIds)
+          if (want) next.add(id)
+          else next.delete(id)
+          publish({ selectedIds: next })
+        },
+        toggleGroup(groupId) {
+          if (disposed || state.phase !== 'review' || state.inventory === null) return
+          const group = state.inventory.groups.find(candidate => candidate.id === groupId)
+          if (group === undefined || group.id === 'plugins') return
+          toggleIds(group.items.filter(item => isAutoEligible(item, group)).map(item => item.id))
+        },
+        toggleAll() {
+          if (disposed || state.phase !== 'review' || state.inventory === null) return
+          const ids = []
+          for (const group of state.inventory.groups) {
+            for (const item of group.items) {
+              if (isAutoEligible(item, group)) ids.push(item.id)
+            }
+          }
+          toggleIds(ids)
+        },
+        clearSelection() {
+          if (disposed || state.phase !== 'review' || state.inventory === null || state.selectedIds.size === 0) return
+          // Clearing is always an explicit user action. It may also clear a
+          // plugin the user manually checked; it never checks anything.
+          publish({ selectedIds: new Set() })
+        },
+        async confirm() {
+          if (disposed || state.target === null || state.inventory === null || state.phase !== 'review') return
+          const target = state.target
+          const inventory = state.inventory
+          const selectedIds = sanitizedSelection(inventory, state.selectedIds)
+          generation += 1
+          const token = generation
+          abortActive()
+          publish({
+            phase: 'deleting',
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+
+          const abort = new AbortController()
+          activeAbort = abort
+          let timedOut = false
+          const timeout = setTimeout(() => {
+            timedOut = true
+            try { abort.abort() } catch (error) { console.warn('[archived-session-cleaner] deletion abort failed:', error) }
+          }, DELETE_TIMEOUT_MS)
+          try {
+            let response
+            try {
+              response = await fetch(DELETE_ROUTE, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                  accept: 'application/json',
+                  'content-type': 'application/json',
+                },
+                body: JSON.stringify({ sessionId: target.sessionId, selectedIds }),
+                signal: abort.signal,
+              })
+            } catch (error) {
+              if (!isCurrent(token)) return
+              await failDelete(token, timedOut ? 'timeout' : 'network', error)
+              return
+            }
+            if (!isCurrent(token)) return
+
+            let payload = null
+            try { payload = await response.json() } catch { payload = null }
+            if (!isCurrent(token)) return
+
+            const hasObjectPayload = payload !== null && typeof payload === 'object'
+            if (!response.ok || !hasObjectPayload || payload.ok !== true) {
+              const code = hasObjectPayload && typeof payload?.error?.code === 'string' ? payload.error.code : null
+              const detail = hasObjectPayload && typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+              const details = hasObjectPayload ? payload?.error?.details : undefined
+              if (response.ok && code === null) {
+                // A 2xx response that cannot be recognized is not evidence that
+                // the server made no change. Treat it like a lost confirmation.
+                await failDelete(token, timedOut ? 'timeout' : 'invalidResponse', new Error(`Unconfirmed response (${detail})`))
+                return
+              }
+              logFailure('[archived-session-cleaner] deletion rejected:', code || 'GENERIC', detail, details)
+              publish({
+                phase: 'review',
+                errorCode: code || 'GENERIC',
+                errorVariant: null,
+                errorScope: 'delete',
+                errorDetail: detail,
+              })
+              return
+            }
+
+            const removed = parseRemoved(payload.removed)
+            const skipped = summarizeSkipped(payload.skipped)
+            const warningCount = Array.isArray(payload.warnings) ? payload.warnings.length : 0
+            const pendingRestart = payload.pendingRestart === true
+            const alreadyDeleted = payload.alreadyDeleted === true
+            const partial = skipped.total > 0 || warningCount > 0
+            const refresh = await refreshSerially(token, 2)
+            if (refresh.stale) return
+            const warning = partial || refresh.failed
+            showNotice({
+              kind: warning ? 'warning' : 'success',
+              alreadyDeleted,
+              pendingRestart,
+              partial,
+              refreshFailed: refresh.failed,
+              removed,
+              skipped,
+              warningCount,
+            })
+          } finally {
+            clearTimeout(timeout)
+            if (activeAbort === abort) activeAbort = null
+          }
+        },
+        dismissNotice() {
+          if (disposed || state.notice === null) return
+          clearNoticeTimer()
+          publish({ notice: null })
+        },
+        dispose() {
+          disposed = true
+          generation += 1
+          abortActive()
+          clearNoticeTimer()
+          listeners.clear()
+        },
+      }
+    }
+
+    function useControllerState(controller) {
+      const [state, setState] = React.useState(() => controller.getState())
+      React.useEffect(() => {
+        let active = true
+        const update = () => { if (active) setState(controller.getState()) }
+        update()
+        const unsubscribe = controller.subscribe(update)
+        return () => { active = false; unsubscribe() }
+      }, [controller])
+      return state
+    }
+
+    function isVisible(element) {
+      if (!(element instanceof HTMLElement) || !element.isConnected) return false
+      if (element === document.body || element === document.documentElement) return false
+      if (element.closest('[inert], [aria-hidden="true"]') !== null) return false
+      const style = window.getComputedStyle(element)
+      if (style.visibility === 'hidden' || style.display === 'none') return false
+      const rect = element.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth
+    }
+
+    function focusElement(element, allowScroll) {
+      if (!isVisible(element) || typeof element.focus !== 'function') return false
+      try {
+        element.focus({ preventScroll: true })
+        if (document.activeElement !== element) element.focus()
+      } catch { return false }
+      if (document.activeElement !== element) return false
+      if (allowScroll) {
+        const rect = element.getBoundingClientRect()
+        if (rect.top < 0 || rect.bottom > window.innerHeight || rect.left < 0 || rect.right > window.innerWidth) {
+          try { element.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } catch { /* focus already succeeded */ }
+        }
+      }
+      return true
+    }
+
+    function addVisibleMatches(candidates, selector) {
+      let matches = []
+      try { matches = Array.from(document.querySelectorAll(selector)) } catch { return }
+      for (const match of matches) {
+        if (isVisible(match) && !candidates.includes(match)) candidates.push(match)
+      }
+    }
+
+    // Pick and focus a sensible survivor. The menu/invoker or archived row can
+    // disappear while the modal is open, so candidates are evaluated only now.
+    function restoreFocus({ mode, returnFocus, previous }) {
+      let cancelled = false
+      const timers = new Set()
+
+      const focusFirst = (candidates) => {
+        for (const candidate of candidates) {
+          if (focusElement(candidate, candidate !== returnFocus)) return true
+        }
+        return false
+      }
+
+      const treeCandidates = () => {
+        const candidates = []
+        if (mode === 'success') {
+          // The archived row was removed (or is being removed). Prefer the
+          // sidebar's current/selected tree item, then its roving tab stop.
+          addVisibleMatches(candidates, '[role="treeitem"][aria-selected="true"]')
+          addVisibleMatches(candidates, '[role="treeitem"][aria-current="true"]')
+          addVisibleMatches(candidates, '[role="treeitem"][data-selected="true"]')
+          addVisibleMatches(candidates, '[role="treeitem"][tabindex="0"]')
+          addVisibleMatches(candidates, '[role="treeitem"]')
+          if (previous !== null && isVisible(previous)) candidates.push(previous)
+        } else {
+          if (returnFocus !== null && isVisible(returnFocus)) candidates.push(returnFocus)
+          if (previous !== null && isVisible(previous)) candidates.push(previous)
+        }
+        if (candidates.length > 0) return candidates
+        // Both the original target and previous focus may be gone after a
+        // timeout refresh. Fall back to the navigation tree rather than body.
+        addVisibleMatches(candidates, '[role="treeitem"][aria-selected="true"]')
+        addVisibleMatches(candidates, '[role="treeitem"][tabindex="0"]')
+        addVisibleMatches(candidates, '[role="treeitem"]')
+        return candidates
+      }
+
+      const navCandidates = () => {
+        const candidates = []
+        addVisibleMatches(candidates, 'nav a[href]')
+        addVisibleMatches(candidates, 'nav button:not([disabled])')
+        addVisibleMatches(candidates, '[role="navigation"] a[href]')
+        addVisibleMatches(candidates, '[role="navigation"] button:not([disabled])')
+        addVisibleMatches(candidates, 'aside a[href]')
+        addVisibleMatches(candidates, 'aside button:not([disabled])')
+        if (previous !== null && isVisible(previous)) candidates.push(previous)
+        return candidates
+      }
+
+      const attempt = () => {
+        if (cancelled) return true
+        const active = document.activeElement
+        const focusIsFree = active === null || active === document.body || active === document.documentElement || !active.isConnected
+        // Never pull focus away from something the user (or a newer dialog)
+        // deliberately focused while we waited for the sidebar to settle.
+        if (!focusIsFree) return true
+        if (focusFirst(treeCandidates())) return true
+        if (mode === 'success' && focusFirst(navCandidates())) return true
+        if (mode !== 'success' && focusFirst(navCandidates())) return true
+        return false
+      }
+
+      const cancel = () => {
+        cancelled = true
+        for (const timer of timers) clearTimeout(timer)
+        timers.clear()
+      }
+
+      if (attempt()) return cancel
+      for (const delay of [0, 70, 180, 360, 700]) {
+        const timer = setTimeout(() => {
+          timers.delete(timer)
+          if (cancelled) return
+          if (attempt()) cancel()
+        }, delay)
+        timers.add(timer)
+      }
+      return cancel
+    }
+
+    function useDialogLifecycle(dialogRef, open, busy, controller, restoreCancelRef) {
+      const busyRef = React.useRef(busy)
+      busyRef.current = busy
+      React.useEffect(() => {
+        if (!open) return undefined
+        const node = dialogRef.current
+        if (node === null) return undefined
+        if (restoreCancelRef.current !== null) {
+          restoreCancelRef.current()
+          restoreCancelRef.current = null
+        }
+        const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        const capturedTarget = controller.getState().target
+        const returnFocus = capturedTarget !== null && capturedTarget.returnFocus !== null && capturedTarget.returnFocus !== undefined
+          ? capturedTarget.returnFocus
+          : null
+        const previousOverflow = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
+
+        const focusable = () => Array.from(node.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+          .filter(element => isVisible(element))
+
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            if (!busyRef.current) controller.cancel()
+            return
+          }
+          if (event.key !== 'Tab') return
+          const items = focusable()
+          if (items.length === 0) {
+            event.preventDefault()
+            node.focus()
+            return
+          }
+          const activeIndex = items.indexOf(document.activeElement)
+          const first = items[0]
+          const last = items[items.length - 1]
+          if (event.shiftKey) {
+            if (activeIndex <= 0) {
+              event.preventDefault()
+              last.focus()
+            }
+          } else if (activeIndex === -1 || activeIndex === items.length - 1) {
+            event.preventDefault()
+            first.focus()
+          }
+        }
+        document.addEventListener('keydown', onKeyDown, true)
+        return () => {
+          document.removeEventListener('keydown', onKeyDown, true)
+          document.body.style.overflow = previousOverflow
+          const live = controller.getState()
+          // A replacement target owns the focus; an ordinary close or
+          // successful deletion has target === null and restores below.
+          if (live.target !== null) return
+          const mode = live.closeReason === 'success' ? 'success' : 'cancel'
+          restoreCancelRef.current = restoreFocus({ mode, returnFocus, previous })
+        }
+      }, [open, controller, dialogRef, restoreCancelRef])
+    }
+
+    function TriCheckbox({ checked, indeterminate, disabled, onChange, className, ...rest }) {
+      const ref = React.useRef(null)
+      React.useEffect(() => {
+        if (ref.current !== null) ref.current.indeterminate = indeterminate === true
+      }, [indeterminate])
+      return h('input', {
+        ...rest,
+        ref,
+        type: 'checkbox',
+        className: className || 'dsh-asc-checkbox',
+        checked: checked === true,
+        disabled: disabled === true,
+        onChange,
+      })
+    }
+
+    function DialogHeader({ title, busy, onClose, t }) {
+      return h('header', { className: 'dsh-asc-header' },
+        h('div', { className: 'dsh-asc-heading' },
+          h('span', { className: 'dsh-asc-icon-tile', 'aria-hidden': 'true' }, h(WarningIcon, { className: 'dsh-asc-warning-icon' })),
+          h('h2', { id: 'dsh-asc-dialog-title', className: 'dsh-asc-title' }, title),
+        ),
+        h('button', {
+          type: 'button',
+          className: 'dsh-asc-close',
+          'aria-label': t('dialog.close'),
+          'aria-disabled': busy ? 'true' : undefined,
+          onClick: () => { if (!busy) onClose() },
+        }, h(CloseIcon)),
+      )
+    }
+
+    function TargetBanner({ title, t }) {
+      return h('div', { className: 'dsh-asc-target' },
+        h('span', { className: 'dsh-asc-target-label' }, t('dialog.targetLabel')),
+        h('strong', { className: 'dsh-asc-target-title', title }, title),
+      )
+    }
+
+    function AlwaysDeletedCard({ t }) {
+      return h('section', { className: 'dsh-asc-always', 'aria-labelledby': 'dsh-asc-always-title' },
+        h('h3', { id: 'dsh-asc-always-title', className: 'dsh-asc-always-title' },
+          h('span', { className: 'dsh-asc-always-mark', 'aria-hidden': 'true' }),
+          t('always.title'),
+        ),
+        h('ul', { className: 'dsh-asc-always-list' },
+          ['always.log', 'always.metadata', 'always.assignment'].map(key => h('li', { key, className: 'dsh-asc-always-chip' }, t(key))),
+        ),
+        h('p', { className: 'dsh-asc-always-note' }, t('always.note')),
+      )
+    }
+
+    function ErrorAlert({ code, scope, variant, t }) {
+      return h('div', { className: 'dsh-asc-alert', role: 'alert' },
+        h(WarningIcon, { className: 'dsh-asc-alert-icon' }),
+        h('p', { className: 'dsh-asc-alert-text', id: 'dsh-asc-dialog-error' }, t(errorKeyFor(code, scope, variant))),
+      )
+    }
+
+    function NoticeView({ notice, t, onDismiss }) {
+      const warning = notice.kind === 'warning'
+      const title = warning
+        ? t('notice.warningTitle')
+        : t(notice.alreadyDeleted ? 'notice.alreadyDeleted' : 'notice.deleted')
+      const paragraphs = []
+      if (warning && notice.partial) paragraphs.push({ key: 'partial', text: t('notice.partial') })
+      if (warning && notice.refreshFailed) paragraphs.push({ key: 'refresh', text: t('notice.refreshFailed') })
+
+      const completed = []
+      for (const key of REMOVED_KEYS) {
+        const count = notice.removed[key]
+        if (typeof count === 'number' && count > 0) completed.push(t('notice.countItem', { label: t(`count.${key}`), count }))
+      }
+      if (completed.length > 0) {
+        paragraphs.push({ key: 'completed', text: `${t('notice.completed')} — ${completed.join(' · ')}`, meta: true })
+      }
+      if (warning && notice.skipped.total > 0) {
+        const codes = notice.skipped.codes.map(([code, count]) => `${code === 'UNKNOWN' ? t('notice.unknownCode') : code} × ${count}`)
+        if (notice.skipped.omitted > 0) codes.push(`+${notice.skipped.omitted}`)
+        paragraphs.push({ key: 'skipped', text: `${t('notice.notRemoved')} — ${codes.join(', ')}`, meta: true })
+      }
+      if (warning && notice.warningCount > 0) {
+        paragraphs.push({ key: 'warnings', text: t('notice.countItem', { label: t('notice.warnings'), count: notice.warningCount }), meta: true })
+      }
+      if (notice.pendingRestart) paragraphs.push({ key: 'restart', text: t('notice.pendingRestart') })
+
+      return h('div', {
+        className: `dsh-asc-notice dsh-asc-notice-${notice.kind}`,
+        role: warning ? 'alert' : 'status',
+        'aria-live': warning ? 'assertive' : 'polite',
+        'aria-atomic': 'true',
+      },
+        h(warning ? WarningIcon : SuccessIcon, { className: 'dsh-asc-notice-icon' }),
+        h('div', { className: 'dsh-asc-notice-body' },
+          h('p', { className: 'dsh-asc-notice-title' }, title),
+          paragraphs.map(paragraph => h('p', {
+            key: paragraph.key,
+            className: paragraph.meta ? 'dsh-asc-notice-meta' : 'dsh-asc-notice-text',
+          }, paragraph.text)),
+        ),
+        h('button', {
+          type: 'button',
+          className: 'dsh-asc-notice-dismiss',
+          'aria-label': t('notice.dismiss'),
+          title: t('notice.dismiss'),
+          onClick: onDismiss,
+        }, h(CloseIcon)),
+      )
+    }
+
+    function ItemRow({ item, group, selectedIds, busy, t, onToggle }) {
+      const selectable = isSelectable(item, group)
+      const selected = selectable && selectedIds.has(item.id)
+      const title = item.title || t('item.untitled')
+      const fullPath = item.path || item.displayPath || ''
+      const shownPath = item.displayPath || item.path || ''
+      const subtitle = item.subtitle && item.subtitle !== title && item.subtitle !== shownPath ? item.subtitle : ''
+      const sizeText = formatBytes(item.size)
+      const badges = []
+      let actionKey
+      if (selectable) {
+        actionKey = ACTION_BADGES[item.action] || 'badge.protected'
+        badges.push({ text: t(actionKey), tone: item.action })
+      } else if (item.action === 'none') {
+        actionKey = 'badge.protected'
+        badges.push({ text: t(actionKey), tone: 'protected' })
+      } else {
+        actionKey = 'badge.unavailable'
+        badges.push({ text: t(actionKey), tone: 'unavailable' })
+      }
+      if (item.self) badges.push({ text: t('badge.cleaner'), tone: 'cleaner' })
+      let hostBadge = item.badge.trim()
+      if (hostBadge) {
+        const comparable = hostBadge.toLocaleLowerCase()
+        const duplicates = badges.some(badge => badge.text.toLocaleLowerCase() === comparable)
+          || dictionaries.en[actionKey].toLocaleLowerCase() === comparable
+          || dictionaries.zh[actionKey].toLocaleLowerCase() === comparable
+          || (item.self && (dictionaries.en['badge.cleaner'].toLocaleLowerCase() === comparable || dictionaries.zh['badge.cleaner'].toLocaleLowerCase() === comparable))
+        if (!duplicates) badges.push({ text: hostBadge, tone: 'host' })
+      }
+
+      return h('label', { className: `dsh-asc-item${selectable ? '' : ' dsh-asc-item-disabled'}` },
+        h('input', {
+          type: 'checkbox',
+          className: 'dsh-asc-checkbox dsh-asc-item-checkbox',
+          checked: selected,
+          disabled: busy || !selectable,
+          onChange: (event) => {
+            if (!busy && selectable) onToggle(item.id, event.target.checked)
+          },
+        }),
+        h('span', { className: 'dsh-asc-item-content' },
+          h('span', { className: 'dsh-asc-item-top' },
+            h('span', { className: 'dsh-asc-item-title', title: fullPath || title }, title),
+            badges.map((badge, index) => h('span', {
+              key: `${badge.tone}-${index}`,
+              className: `dsh-asc-badge dsh-asc-badge-${badge.tone}`,
+            }, badge.text)),
+            sizeText && h('span', { className: 'dsh-asc-size' }, sizeText),
+          ),
+          subtitle && h('span', { className: 'dsh-asc-subtitle' }, subtitle),
+          shownPath && shownPath !== title && h('span', { className: 'dsh-asc-path', title: fullPath }, shownPath),
+          item.reason && h('span', { className: 'dsh-asc-reason' }, item.reason),
+          selected && item.self && h('span', { className: 'dsh-asc-self-note' }, t('item.selfSelected')),
+        ),
+      )
+    }
+
+    function GroupCard({ group, index, selectedIds, busy, t, onToggleGroup, onToggleItem }) {
+      const [expanded, setExpanded] = React.useState(true)
+      const isPlugins = group.id === 'plugins'
+      const title = group.title || t('group.untitled')
+      const titleId = `dsh-asc-group-title-${index}`
+      const bodyId = `dsh-asc-group-body-${index}`
+      const noticeId = `dsh-asc-plugin-notice-${index}`
+      let selectableCount = 0
+      let selectedCount = 0
+      let autoCount = 0
+      let autoSelected = 0
+      for (const item of group.items) {
+        if (isSelectable(item, group)) {
+          selectableCount += 1
+          if (selectedIds.has(item.id)) selectedCount += 1
+        }
+        if (isAutoEligible(item, group)) {
+          autoCount += 1
+          if (selectedIds.has(item.id)) autoSelected += 1
+        }
+      }
+      let checked = autoCount > 0 && autoSelected === autoCount
+      let indeterminate = autoSelected > 0 && autoSelected < autoCount
+      // The plugins group checkbox is an indicator only. Manual per-plugin
+      // checks update it, but it is never a path to checking plugins in bulk.
+      if (isPlugins) {
+        checked = selectableCount > 0 && selectedCount === selectableCount
+        indeterminate = selectedCount > 0 && selectedCount < selectableCount
+      }
+      const disabled = busy || isPlugins || autoCount === 0
+      const countText = selectableCount > 0
+        ? t('selection.summary', { selected: selectedCount, total: selectableCount })
+        : t('selection.groupProtected', { count: group.items.length })
+      const tone = group.kind === 'restore' ? 'restore' : (isPlugins ? 'plugins' : 'delete')
+
+      return h('section', { className: `dsh-asc-group dsh-asc-group-${tone}`, 'aria-labelledby': titleId },
+        h('div', { className: 'dsh-asc-group-head' },
+          h('label', {
+            className: 'dsh-asc-group-check',
+            title: isPlugins ? t('selection.pluginsNotice') : t('selection.groupAria', { title }),
+          }, h(TriCheckbox, {
+            checked,
+            indeterminate,
+            disabled,
+            'aria-label': isPlugins ? t('selection.pluginsGroupAria') : t('selection.groupAria', { title }),
+            onChange: () => { if (!disabled) onToggleGroup(group.id) },
+          })),
+          h('button', {
+            type: 'button',
+            className: 'dsh-asc-toggle',
+            'aria-expanded': expanded ? 'true' : 'false',
+            'aria-controls': bodyId,
+            'aria-disabled': busy ? 'true' : undefined,
+            onClick: () => { if (!busy) setExpanded(value => !value) },
+          },
+            h('span', { className: 'dsh-asc-group-accent', 'aria-hidden': 'true' }),
+            h('span', { id: titleId, className: 'dsh-asc-group-title' }, title),
+            h('span', { className: 'dsh-asc-group-count' }, countText),
+            h(ChevronIcon, { className: `dsh-asc-chevron${expanded ? ' dsh-asc-chevron-open' : ''}` }),
+          ),
+        ),
+        expanded && h('div', { id: bodyId, className: 'dsh-asc-group-body' },
+          group.description && h('p', { className: 'dsh-asc-group-desc' }, group.description),
+          isPlugins && h('p', { className: 'dsh-asc-plugin-note', id: noticeId }, t('selection.pluginsNotice')),
+          h('div', { className: 'dsh-asc-items' },
+            group.items.map(item => h(ItemRow, {
+              key: item.id,
+              item,
+              group,
+              selectedIds,
+              busy,
+              t,
+              onToggle: onToggleItem,
+            })),
+          ),
+        ),
+      )
+    }
+
+    function SelectionBar({ inventory, selectedIds, busy, t, onToggleAll, onClear }) {
+      let selectable = 0
+      let selected = 0
+      let auto = 0
+      let autoSelected = 0
+      for (const group of inventory.groups) {
+        for (const item of group.items) {
+          if (isSelectable(item, group)) {
+            selectable += 1
+            if (selectedIds.has(item.id)) selected += 1
+          }
+          if (isAutoEligible(item, group)) {
+            auto += 1
+            if (selectedIds.has(item.id)) autoSelected += 1
+          }
+        }
+      }
+      const checked = auto > 0 && autoSelected === auto
+      const indeterminate = autoSelected > 0 && autoSelected < auto
+      const disabled = busy || auto === 0
+      return h('div', { className: 'dsh-asc-selection' },
+        h('label', { className: 'dsh-asc-master', title: t('selection.masterTitle') },
+          h(TriCheckbox, {
+            checked,
+            indeterminate,
+            disabled,
+            onChange: () => { if (!disabled) onToggleAll() },
+          }),
+          h('span', null, t('selection.selectAll')),
+        ),
+        h('span', { className: 'dsh-asc-selection-count' }, selectable > 0 ? t('selection.summary', { selected, total: selectable }) : t('selection.noneSelectable')),
+        h('button', {
+          type: 'button',
+          className: 'dsh-asc-clear',
+          'aria-disabled': busy || selected === 0 ? 'true' : undefined,
+          onClick: () => { if (!busy && selected > 0) onClear() },
+        }, t('selection.clear')),
+      )
+    }
+
+    function ReviewFooter({ busy, deleteError, selectedCount, t, onCancel, onConfirm }) {
+      let label
+      if (deleteError) {
+        label = selectedCount > 0 ? t('dialog.retrySelected', { count: selectedCount }) : t('dialog.retrySessionOnly')
+      } else {
+        label = selectedCount > 0 ? t('dialog.confirmSelected', { count: selectedCount }) : t('dialog.confirmSessionOnly')
+      }
+      return h('footer', { className: 'dsh-asc-footer' },
+        h('p', { className: 'dsh-asc-footer-note' }, selectedCount > 0 ? t('footer.selectedNote', { count: selectedCount }) : t('footer.sessionOnly')),
+        h('div', { className: 'dsh-asc-actions' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-asc-button',
+            'data-autofocus': 'true',
+            'aria-disabled': busy ? 'true' : undefined,
+            onClick: () => { if (!busy) onCancel() },
+          }, t('dialog.cancel')),
+          h('button', {
+            type: 'button',
+            className: `dsh-asc-button ${deleteError ? 'dsh-asc-button-primary' : 'dsh-asc-button-danger'}`,
+            'aria-disabled': busy ? 'true' : undefined,
+            onClick: () => { if (!busy) void onConfirm() },
+          },
+            busy && h('span', { className: 'dsh-asc-spinner', 'aria-hidden': 'true' }),
+            h('span', null, label),
+          ),
+        ),
+      )
+    }
+
+    function ArchivedSessionOverlay({ controller, t }) {
+      const state = useControllerState(controller)
+      const open = state.target !== null
+      const busy = state.phase === 'deleting'
+      const dialogRef = React.useRef(null)
+      const restoreCancelRef = React.useRef(null)
+      const lastFocusEpoch = React.useRef('closed')
+      useDialogLifecycle(dialogRef, open, busy, controller, restoreCancelRef)
+
+      const focusEpoch = !open
+        ? 'closed'
+        : state.phase === 'loading'
+          ? 'loading'
+          : state.phase === 'deleting'
+            ? 'deleting'
+            : state.inventory === null ? 'inventory-error' : 'ready'
+
+      React.useEffect(() => {
+        const previousEpoch = lastFocusEpoch.current
+        lastFocusEpoch.current = focusEpoch
+        if (!open || focusEpoch === 'deleting') return
+        // A delete error keeps the failed action's focus (now the Retry
+        // button) instead of jumping back to Cancel.
+        if (focusEpoch === 'ready' && previousEpoch === 'deleting') return
+        const node = dialogRef.current
+        if (node === null) return
+        const initial = node.querySelector('[data-autofocus="true"]')
+        if (initial instanceof HTMLElement) focusElement(initial, false)
+      }, [focusEpoch, open])
+
+      React.useEffect(() => () => {
+        if (restoreCancelRef.current !== null) {
+          restoreCancelRef.current()
+          restoreCancelRef.current = null
+        }
+      }, [])
+
+      let dialogRoot = null
+      if (open) {
+        const target = state.target
+        const inventory = state.inventory
+        const displayTitle = (inventory !== null && inventory.title) || target.displayTitle || t('dialog.untitled')
+        const phaseLoading = state.phase === 'loading'
+        const inventoryError = !phaseLoading && inventory === null
+        let title = t('dialog.title')
+        let describedBy = 'dsh-asc-dialog-warning'
+        if (inventoryError) {
+          title = t('dialog.titleFailed')
+          describedBy = 'dsh-asc-dialog-error'
+        } else if (phaseLoading) {
+          describedBy = 'dsh-asc-dialog-status'
+        }
+
+        let body = null
+        let footer = null
+        if (phaseLoading) {
+          body = h(React.Fragment, null,
+            h(TargetBanner, { title: displayTitle, t }),
+            h('div', { className: 'dsh-asc-state' },
+              h('span', { className: 'dsh-asc-spinner dsh-asc-spinner-large', 'aria-hidden': 'true' }),
+              h('p', { id: 'dsh-asc-dialog-status', className: 'dsh-asc-state-title', role: 'status', 'aria-live': 'polite' }, t('loading.preparing')),
+            ),
+          )
+          footer = h('footer', { className: 'dsh-asc-footer' },
+            h('div', { className: 'dsh-asc-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-asc-button',
+                'data-autofocus': 'true',
+                onClick: () => controller.cancel(),
+              }, t('dialog.cancel')),
+            ),
+          )
+        } else if (inventoryError) {
+          body = h(React.Fragment, null,
+            h(TargetBanner, { title: displayTitle, t }),
+            h('div', { className: 'dsh-asc-state' },
+              h(ErrorAlert, { code: state.errorCode || 'GENERIC', scope: 'inventory', variant: state.errorVariant, t }),
+            ),
+          )
+          footer = h('footer', { className: 'dsh-asc-footer' },
+            h('div', { className: 'dsh-asc-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-asc-button',
+                'aria-disabled': undefined,
+                onClick: () => controller.cancel(),
+              }, t('dialog.cancel')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-asc-button dsh-asc-button-primary',
+                'data-autofocus': 'true',
+                onClick: () => controller.retryInventory(),
+              }, t('loading.retry')),
+            ),
+          )
+        } else {
+          const selectedCount = sanitizedSelection(inventory, state.selectedIds).length
+          const hasRestore = inventory.groups.some(group => group.id === 'modified' || group.kind === 'restore' || group.items.some(item => item.action === 'restore'))
+          const deleteError = state.errorScope === 'delete' && state.errorCode !== null
+          body = h(React.Fragment, null,
+            h(TargetBanner, { title: displayTitle, t }),
+            h('div', { className: 'dsh-asc-danger', role: 'note' },
+              h('h3', { className: 'dsh-asc-danger-title' }, t('warning.title')),
+              h('p', { id: 'dsh-asc-dialog-warning', className: 'dsh-asc-danger-text' }, t('warning.body')),
+            ),
+            h(AlwaysDeletedCard, { t }),
+            h('section', { className: 'dsh-asc-optional', 'aria-labelledby': 'dsh-asc-optional-title' },
+              h('div', { className: 'dsh-asc-optional-head' },
+                h('h3', { id: 'dsh-asc-optional-title', className: 'dsh-asc-optional-title' }, t('optional.title')),
+                h('p', { id: 'dsh-asc-dialog-optional', className: 'dsh-asc-optional-desc' }, t('optional.description')),
+              ),
+              hasRestore && h('p', { className: 'dsh-asc-optional-note' }, t('optional.restoreNote')),
+              inventory.warnings.length > 0 && h('p', { className: 'dsh-asc-optional-note dsh-asc-optional-note-warn', role: 'note' }, t('optional.inventoryWarnings')),
+              busy && h('div', { className: 'dsh-asc-work-status', role: 'status', 'aria-live': 'polite' },
+                h('span', { className: 'dsh-asc-spinner', 'aria-hidden': 'true' }),
+                h('span', null, t('dialog.deleting')),
+              ),
+              deleteError && h(ErrorAlert, { code: state.errorCode, scope: 'delete', variant: state.errorVariant, t }),
+              inventory.groups.length === 0
+                ? h('div', { className: 'dsh-asc-empty' },
+                    h('span', { className: 'dsh-asc-empty-icon', 'aria-hidden': 'true' }, h(SuccessIcon)),
+                    h('h3', { className: 'dsh-asc-empty-title' }, t('empty.title')),
+                    h('p', { className: 'dsh-asc-empty-body' }, t('empty.body')),
+                  )
+                : h(React.Fragment, null,
+                    h(SelectionBar, {
+                      inventory,
+                      selectedIds: state.selectedIds,
+                      busy,
+                      t,
+                      onToggleAll: () => controller.toggleAll(),
+                      onClear: () => controller.clearSelection(),
+                    }),
+                    h('div', { className: 'dsh-asc-groups' },
+                      inventory.groups.map((group, index) => h(GroupCard, {
+                        key: `${group.id}-${index}`,
+                        group,
+                        index,
+                        selectedIds: state.selectedIds,
+                        busy,
+                        t,
+                        onToggleGroup: (id) => controller.toggleGroup(id),
+                        onToggleItem: (id, checked) => controller.toggleItem(id, checked),
+                      })),
+                    ),
+                  ),
+            ),
+          )
+          footer = h(ReviewFooter, {
+            busy,
+            deleteError,
+            selectedCount,
+            t,
+            onCancel: () => controller.cancel(),
+            onConfirm: () => controller.confirm(),
+          })
+        }
+
+        dialogRoot = h('div', { className: 'dsh-asc-root', role: 'presentation' },
+          h('div', {
+            className: 'dsh-asc-mask',
+            'aria-hidden': 'true',
+            onClick: () => { if (!busy) controller.cancel() },
+          }),
+          h('div', {
+            ref: dialogRef,
+            className: 'dsh-asc-dialog',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-labelledby': 'dsh-asc-dialog-title',
+            'aria-describedby': describedBy,
+            'aria-busy': busy || phaseLoading ? 'true' : undefined,
+            tabIndex: -1,
+            onMouseDown: (event) => { event.stopPropagation() },
+          },
+            h(DialogHeader, { title, busy, onClose: () => controller.cancel(), t }),
+            h('div', { className: 'dsh-asc-scroll' }, body),
+            footer,
+          ),
+        )
+      }
+
+      return h(React.Fragment, null,
+        h('style', { id: 'dsh-asc-styles' }, CSS),
+        dialogRoot,
+        state.notice !== null && h(NoticeView, { notice: state.notice, t, onDismiss: () => controller.dismissNotice() }),
+      )
+    }
+
+    return {
+      inject: ['slots', 'locale', 'sessions'],
+      apply(ctx) {
+        const controller = createController(async () => {
+          await ctx.sessions.refresh()
+        })
+
+        ctx.effect(() => ctx.locale.register(NS, dictionaries), 'archived-session-cleaner.locales')
+        ctx.effect(() => () => { controller.dispose() }, 'archived-session-cleaner.controller')
+
+        function ArchivedSessionDeleteMenuItem({ sessionId, displayTitle, useWorkspaces, useMenuOpenState, t }) {
+          const archived = useWorkspaces(snapshot => snapshot.archivedSessionIds.includes(sessionId))
+          const [, setOpen] = useMenuOpenState()
+          if (!archived) return null
+          const title = displayTitle || t('dialog.untitled')
+          return h('button', {
+            type: 'button',
+            role: 'menuitem',
+            className: 'dsh-asc-menu-item',
+            onClick: (event) => {
+              const invoker = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+              const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+              const row = invoker !== null ? invoker.closest('[role="treeitem"]') : null
+              const activeRow = active !== null && typeof active.closest === 'function' ? active.closest('[role="treeitem"]') : null
+              const returnFocus = row || activeRow || active || invoker
+              event.preventDefault()
+              event.stopPropagation()
+              setOpen(false)
+              // Let the host dismiss its popup before the overlay moves focus.
+              setTimeout(() => {
+                controller.open({ sessionId, displayTitle: title, returnFocus })
+              }, 0)
+            },
+          },
+            h(TrashIcon, { className: 'dsh-asc-menu-icon' }),
+            h('span', { className: 'dsh-asc-menu-label' }, t('menu.delete')),
+          )
+        }
+
+        function Overlay(props) {
+          return h(ArchivedSessionOverlay, { controller, t: props.t })
+        }
+
+        ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
+          name: 'sidebar.workspaces.session.menu.item',
+          id: 'archived-session-delete',
+          order: 550,
+          locale: NS,
+        }, ArchivedSessionDeleteMenuItem))
+
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'archived-session-cleaner-overlay',
+          order: 20,
+          locale: NS,
+        }, Overlay))
+      },
+    }
+  },
+})
