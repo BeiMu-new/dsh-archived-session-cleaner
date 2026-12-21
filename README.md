@@ -11,12 +11,12 @@
 
 ### 安装
 
-**从 npm 安装（推荐）。** 在 DSH 的 **插件** 页面安装 `dsh-archived-session-cleaner@1.1.0`；也可以让具有插件管理权限的 Agent 调用 `plugin_manager` 的 `install_bundle`，目标为 `dsh-archived-session-cleaner@1.1.0`。安装完成后确认 bundle 已启用。安装或更新第三方插件会在本机 DSH 进程中运行其代码，请只安装您信任的来源。
+**从 npm 安装（推荐）。** 在 DSH 的 **插件** 页面安装 `dsh-archived-session-cleaner@1.2.0`；也可以让具有插件管理权限的 Agent 调用 `plugin_manager` 的 `install_bundle`，目标为 `dsh-archived-session-cleaner@1.2.0`。安装完成后确认 bundle 已启用。安装或更新第三方插件会在本机 DSH 进程中运行其代码，请只安装您信任的来源。
 
 **直接从 GitHub 安装。** 本 DSH 版本也接受 Git 依赖规格，例如：
 
 ```text
-github:BeiMu-new/dsh-archived-session-cleaner#v1.1.0
+github:BeiMu-new/dsh-archived-session-cleaner#v1.2.0
 ```
 
 也可以使用完整提交号代替标签。用于长期部署时建议固定完整提交号；DSH 的 Git 更新功能要求完整 40 位提交号才能识别更新。仓库根目录就是 bundle 包目录，无需构建步骤或额外依赖。
@@ -39,6 +39,18 @@ github:BeiMu-new/dsh-archived-session-cleaner#v1.1.0
 4. 每个项目都有独立复选框，可任意多选。可使用分组复选框的三种状态或 **全选** 选择全部符合条件的可选项目。**清除选择** 会清除所有已勾选项，包括手动勾选的插件。所有自动选择路径都排除插件。
 5. 检查确认按钮上的数量 **永久删除（已选 N 项）**，然后确认。未选择可选项目时按钮为 **永久删除（仅会话）**。在请求尚未发出时，点击 **取消**、按 Escape 或点击遮罩都会关闭对话框且不更改任何内容。
 6. 成功后右下角显示绿色通知，列出完成数量，可手动关闭，也在 12 秒后自动消失。部分成功或警告通知会一直保留到您关闭。
+
+### 批量删除
+
+在任一已归档会话的右键菜单中选择 **批量删除已归档会话…**。批量选择器只列出已归档会话，可按标题、工作区或会话 ID 末尾搜索；可逐项勾选，也可用全选选择当前筛选结果。确认所选会话后，Host 会为这些会话生成一份合并的可选项目清单，仍按新建文件、修改过的原有文件、子会话、任务、附件和插件分组。相同规则继续适用：新文件默认勾选，修改过的原有文件只提供可选恢复，工作区之外的项目和插件默认不勾选；插件仍不能通过分组或全选自动选中。
+
+最终确认后只需发出一次批量请求。Host 逐会话执行，并在删除每个会话前按该会话的最新状态重新校验选择；一个会话失败不会回滚或跳过其他会话。完成后显示成功总数，以及失败、跳过或警告的数量；部分完成的警告会保留到手动关闭。
+
+### 性能与附件索引
+
+1.2.0 修复了每次打开预览都解压所有其他会话日志来核对附件共享关系的问题。后台索引只保存每个日志提到的附件摘要，不复制聊天内容；缓存按日志路径、大小和修改时间复用，并持久化在 `<DSH_HOME>/archived-session-cleaner/attachment-references.json`。索引在插件启动后按小文件优先在后台增量建立，在压缩帧批次之间让出事件循环。预览和删除请求只查已建立的索引，不会等待重新扫描全部日志。
+
+如果其他日志尚未完成索引，相关附件会显示“检查中”并保留，绝不会误当作专用附件删除；稍后重新打开对话框即可再次核对。已归档会话直接从本地持久日志读取；普通情况不再先执行一次完整的 DSH 重放校验。日志的解压、结果分析、脚本写入和附件引用索引是分开的：普通文件清理完全不依赖附件索引完成。
 
 ### 始终删除的内容
 
@@ -91,15 +103,18 @@ Host 从两类证据生成一份清单，并在确认时重新生成清单、逐
 
 ### 实现结构
 
-- `index.js`：需要认证的同源 `POST /archived-session-cleaner/inventory` 与 `/delete` 路由、Agent 句柄释放、生命周期准入检查、会话记录清理、任务与插件编排、清理器分阶段自移除、失效归档引用修复。
+- `index.js`：需要认证的同源单会话路由与 `/archived`、`/bulk-inventory`、`/delete-bulk` 批量路由、Agent 句柄释放、生命周期准入检查、会话记录清理、任务与插件编排、清理器分阶段自移除、失效归档引用修复。
 - `lib/ledger.js`：私有日志、文件指纹、带大小上限的原版快照、原生工作区摘要合并。
 - `lib/mine.js`：只读 zstd JSONL 解码回退、精确会话观察、对话历史结果分析、附件提取。
-- `lib/inventory.js`：证据合并、所有已注册工作区范围、插件/任务/子会话/附件发现、选择 ID、当前指纹复核、文件与恢复及附件操作。
-- `client.js`：无额外依赖的本地化核对对话框，包括三态复选框、焦点陷阱与有意恢复焦点、不误报的 timeout 文案、可关闭通知，以及菜单样式优化。
+- `lib/refindex.js`：后台附件引用索引、日志大小/时间校验、增量预热与原子持久化；请求未命中时只保留附件，绝不以未完成的索引推断专用性。
+- `lib/inventory.js`：证据合并、所有已注册工作区范围、插件/任务/子会话/附件发现、快速归档目录、批量合并清单、选择 ID、当前指纹复核、文件与恢复及附件操作。
+- `client.js`：无额外依赖的本地化单会话与批量核对界面，包括批量选择器搜索、三态复选框、焦点陷阱与有意恢复焦点、不误报的 timeout 文案、可关闭通知，以及菜单样式优化。
 
 ### 验证情况
 
-本包不附带自动化测试套件。实现已用一次性实时与冷会话验证：逐项选择、任意多选、全选、清除选择、Escape 取消且焦点返回、驻留会话被拒绝且零改动、选择性删除、恢复原版、保留未选文件，以及会话日志、缓存、工作区登记、归档记录和私有日志的移除。发布版保留了失效归档引用修复，用于移除日志已丢失的旧归档行。真实归档会话只进行过只读检查，没有被删除。
+本包不附带自动化测试套件。1.1.0 用一次性实时与冷会话验证了逐项选择、多选、全选、清除选择、Escape 取消且恢复焦点、驻留会话被拒绝且零改动、选择性删除、恢复原版、保留未选文件，以及会话日志、缓存、工作区登记、归档记录和私有日志的移除。
+
+1.2.0 在当前 DSH 实例中进一步验证：后台一次性索引 225 份、约 745 MiB 压缩日志用时约 33 秒，随后再次为 9 个存档会话生成合并清单在约 5 秒内就绪；旧实现会在每次预览和确认时重复解压全部其他日志。实际使用新批量流程删除 9 个已归档的 review8787 会话后，归档数从 124 降到 115，工作区会话数同步减少 9，相关 9 个主日志、2 个子会话日志、投影缓存、被选中的新建脚本和专用附件均已移除；唯一保留的 8787 会话是未归档的活动对话。测试用的一次性数据均已清理。对已丢失日志的失效归档引用修复仍保留。
 
 ---
 
@@ -112,12 +127,12 @@ Requires DSH `0.3.0-rc.4` (the version this bundle was built and tested against)
 
 ### Installation
 
-**From npm (recommended).** Install `dsh-archived-session-cleaner@1.1.0` from DSH's **Plugins** page, or have an Agent with plugin-management authority call `plugin_manager` with action `install_bundle` and target `dsh-archived-session-cleaner@1.1.0`. After installation, confirm that the bundle is enabled. Third-party plugins run in-process on your machine; install only sources you trust.
+**From npm (recommended).** Install `dsh-archived-session-cleaner@1.2.0` from DSH's **Plugins** page, or have an Agent with plugin-management authority call `plugin_manager` with action `install_bundle` and target `dsh-archived-session-cleaner@1.2.0`. After installation, confirm that the bundle is enabled. Third-party plugins run in-process on your machine; install only sources you trust.
 
 **Directly from GitHub.** This DSH version also accepts Git dependency specs, for example:
 
 ```text
-github:BeiMu-new/dsh-archived-session-cleaner#v1.1.0
+github:BeiMu-new/dsh-archived-session-cleaner#v1.2.0
 ```
 
 A full commit hash may replace the tag. For long-lived deployments, pinning a full commit is recommended; DSH's Git update facility only recognizes updates for full 40-character commit pins. The repository root is the bundle package directory and requires no build step or extra dependencies.
@@ -140,6 +155,18 @@ A full commit hash may replace the tag. For long-lived deployments, pinning a fu
 4. Each item has its own checkbox for arbitrary multi-selection. Use the tri-state group checkbox or **Select all** for all eligible optional items. **Clear selection** clears every checked item, including a plugin you manually checked. Every automatic selection path excludes plugins.
 5. Review the count on **Delete permanently (N selected)**, then confirm. With nothing optional selected it becomes **Delete permanently (session only)**. Before a request is in flight, **Cancel**, Escape, or clicking the mask closes the dialog without changing anything.
 6. On success, a green notice at the bottom right lists completed counts. It can be dismissed manually and also disappears after 12 seconds. Partial-success and warning notices stay until dismissed.
+
+### Bulk deletion
+
+Choose **Batch delete archived sessions…** from any archived conversation's context menu. The picker lists only archived conversations and can filter by title, workspace or session ID suffix. Select any combination, or use Select all for the currently filtered results. After choosing the conversations, the Host builds one merged optional-item review grouped into created files, modified existing files, child sessions, tasks, attachments and plugins. The same rules apply: new files are checked initially, modified existing files offer only opt-in restore, outside-workspace items and plugins are unchecked, and plugins can never be auto-selected by a group or by Select all.
+
+Final confirmation sends one bulk request. The Host works one session at a time and revalidates selections against that session's fresh state before deleting it; one failure neither rolls back nor skips the others. The notice reports completed sessions and any failed, skipped or warning counts. Partial-completion warnings stay until dismissed.
+
+### Performance and attachment index
+
+Version 1.2.0 fixes the previous behavior where every preview decompressed all other session logs to check attachment sharing. The background index stores only attachment digests mentioned by each log, not copies of conversation content. Entries are reused while the log's path, size and modification time are unchanged and persisted under `<DSH_HOME>/archived-session-cleaner/attachment-references.json`. After plugin activation, indexing warms incrementally in the background, smallest logs first, yielding to the event loop between compressed-frame batches. Preview and delete requests only consult the existing index and never wait for a fresh full-corpus scan.
+
+If another log has not yet been indexed, affected attachments are marked as checking and kept — they are never mistaken for exclusive data. Reopen the dialog after indexing finishes to check again. Archived conversations are also read directly from their durable local logs instead of first performing a full DSH replay validation. Log decompression, transcript analysis, artifact cleanup and attachment-reference indexing are separate concerns: ordinary file cleanup never depends on the attachment index being complete.
 
 ### Always removed
 
@@ -192,12 +219,15 @@ The browser submits only opaque IDs. The Host never trusts paths supplied by the
 
 ### Implementation map
 
-- `index.js`: authenticated same-origin `POST /archived-session-cleaner/inventory` and `/delete` routes, Agent handle disposal, lifecycle admission checks, session record retirement, task and plugin orchestration, staged cleaner self-removal, and stale archive-reference reconciliation.
+- `index.js`: authenticated same-origin single-session routes plus `/archived`, `/bulk-inventory` and `/delete-bulk`, Agent handle disposal, lifecycle admission checks, session record retirement, task and plugin orchestration, staged cleaner self-removal, and stale archive-reference reconciliation.
 - `lib/ledger.js`: private journal, file fingerprints, bounded original snapshots, folding native workspace summaries.
 - `lib/mine.js`: read-only zstd JSONL decoder fallback, exact session observation, conversation-history outcome analysis, attachment extraction.
-- `lib/inventory.js`: evidence merge, scope across all registered workspaces, plugin/task/child/attachment discovery, selection IDs, current-fingerprint revalidation, file/restore/attachment operations.
-- `client.js`: dependency-free localized review dialog with tri-state checkboxes, focus trap and deliberate focus restoration, unambiguous timeout wording, dismissible notices, and menu styling polish.
+- `lib/refindex.js`: background attachment-reference index, log size/mtime validation, incremental warm-up with atomic persistence; an index miss keeps attachments instead of treating them as exclusive.
+- `lib/inventory.js`: evidence merge, scope across all registered workspaces, plugin/task/child/attachment discovery, fast archive catalog, merged bulk inventory, selection IDs, current-fingerprint revalidation, file/restore/attachment operations.
+- `client.js`: dependency-free localized single and bulk review interfaces, including the searchable bulk picker, tri-state checkboxes, focus trap and deliberate focus restoration, unambiguous timeout wording, dismissible notices, and menu styling polish.
 
 ### Verification
 
-No automated test suite is shipped. The implementation was exercised against disposable live and cold sessions: individual selection, arbitrary multi-selection, select all, clear selection, Escape cancellation with focus restored, refusal of a resident session with zero changes, selective deletion, original-version restore, preservation of unselected files, and removal of session log, cache, workspace accounting, archive entry and private journal. The published version also includes reconciliation for stale archive references left when a log is already missing. Real archived conversations were only inspected read-only and were not deleted.
+No automated test suite is shipped. Version 1.1.0 was exercised against disposable live and cold sessions: individual selection, arbitrary multi-selection, select all, clear selection, Escape cancellation with focus restored, refusal of a resident session with zero changes, selective deletion, original-version restore, preservation of unselected files, and removal of session log, cache, workspace accounting, archive entry and private journal.
+
+Version 1.2.0 was additionally verified in the current DSH instance. The one-time background index processed 225 logs, about 745 MiB compressed, in roughly 33 seconds. A repeated merged review for nine archived sessions was then ready within about five seconds; the old implementation re-decompressed every other log for each preview and confirmation. Using the actual bulk workflow deleted nine archived review8787 conversations: the archive count dropped from 124 to 115, workspace membership dropped by nine, and the nine main logs, two child-session logs, projection caches, the selected newly created script and selected exclusive attachments were removed. The only remaining matching 8787 conversation is an unarchived active chat. Disposable test data was cleaned up, and reconciliation for stale archive references remains available.

@@ -6,14 +6,21 @@ window.__ModuleLoader__.load({
     const NS = 'archivedSessionCleaner'
     const INVENTORY_ROUTE = '/archived-session-cleaner/inventory'
     const DELETE_ROUTE = '/archived-session-cleaner/delete'
+    const ARCHIVED_ROUTE = '/archived-session-cleaner/archived'
+    const BULK_INVENTORY_ROUTE = '/archived-session-cleaner/bulk-inventory'
+    const BULK_DELETE_ROUTE = '/archived-session-cleaner/delete-bulk'
     const INVENTORY_TIMEOUT_MS = 90000
     const DELETE_TIMEOUT_MS = 180000
+    const ARCHIVE_LIST_TIMEOUT_MS = 60000
+    const BULK_INVENTORY_TIMEOUT_MS = 300000
+    const BULK_DELETE_TIMEOUT_MS = 900000
     const SUCCESS_NOTICE_MS = 12000
     const SUCCESS_ICON_SIZE = 18
 
     const dictionaries = {
       en: {
         'menu.delete': 'Delete archived session…',
+        'menu.bulkDelete': 'Batch delete archived sessions…',
         'dialog.title': 'Delete archived session and its traces?',
         'dialog.titleFailed': 'Couldn’t prepare deletion',
         'dialog.close': 'Close',
@@ -107,9 +114,72 @@ window.__ModuleLoader__.load({
         'count.tasks': 'tasks',
         'count.attachments': 'attachments',
         'count.plugins': 'plugins',
+
+        'bulk.title': 'Clean up archived sessions in bulk',
+        'bulk.description': 'Only archived conversations are listed. Nothing is removed until you confirm the review, and plugins are never selected automatically.',
+        'bulk.searchLabel': 'Search archived sessions',
+        'bulk.searchPlaceholder': 'Search by title, workspace, or session ID suffix…',
+        'bulk.clearSearch': 'Clear search',
+        'bulk.total': 'Archived sessions: {count}',
+        'bulk.shown': '{count} shown',
+        'bulk.selectedSummary': '{selected} of {total} sessions selected',
+        'bulk.selectAllShown': 'Select all shown',
+        'bulk.clearSelection': 'Clear selection',
+        'bulk.reviewOne': 'Review cleanup (1 session)',
+        'bulk.reviewMany': 'Review cleanup ({count} sessions)',
+        'bulk.pickerNote': 'Nothing is deleted until you confirm on the cleanup review screen.',
+        'bulk.loadingList': 'Loading archived sessions…',
+        'bulk.listErrorTitle': 'Couldn’t load archived sessions',
+        'bulk.loadingPreview': 'Preparing the cleanup review for {count} archived sessions…',
+        'bulk.targetCount': '{count} selected archived sessions',
+        'bulk.targetCountOne': '1 selected archived session',
+        'bulk.previewErrorTitle': 'Couldn’t prepare the bulk cleanup review',
+        'bulk.retryPreview': 'Retry preview',
+        'bulk.back': 'Back to selection',
+        'bulk.reviewTitleOne': 'Delete 1 archived session and its recorded traces?',
+        'bulk.reviewTitle': 'Delete {count} archived sessions and their recorded traces?',
+        'bulk.targetLabel': 'Selected archived sessions',
+        'bulk.showAll': 'Show all {count} sessions',
+        'bulk.workspaceUnknown': 'No workspace',
+        'bulk.noArchivedTitle': 'No archived sessions to clean up',
+        'bulk.noArchivedBody': 'Archive a conversation first, and it will appear here.',
+        'bulk.noMatches': 'No archived sessions match your search.',
+        'bulk.skippedOne': '1 session was skipped and will not be deleted.',
+        'bulk.skippedMany': '{count} sessions were skipped and will not be deleted.',
+        'bulk.emptyPreviewTitle': 'No sessions left to review',
+        'bulk.emptyPreviewBody': 'None of the selected sessions can be included in this cleanup. They may have been deleted or are no longer archived. Go back to choose again.',
+        'bulk.emptyArtifactsBody': 'Nothing in the recorded activity needs a separate decision here. Each selected conversation and its DSH records will still be deleted if you continue. Nothing else on this device will be removed.',
+        'bulk.alwaysTitle': 'Always deleted for each selected session',
+        'bulk.alwaysNote': 'Each selected conversation’s log, DSH metadata, and workspace/archive assignment are removed—even when no optional items are chosen.',
+        'bulk.optionalDescription': 'This list comes from activity recorded across the selected sessions. Choose individually what to remove or restore; unchecked items stay.',
+        'bulk.deleting': 'Deleting {count} archived sessions…',
+        'bulk.confirmOne': 'Delete permanently (1 session, {items} selected)',
+        'bulk.confirmMany': 'Delete permanently ({sessions} sessions, {items} selected)',
+        'bulk.retryOne': 'Retry deletion (1 session, {items} selected)',
+        'bulk.retryMany': 'Retry deletion ({sessions} sessions, {items} selected)',
+        'bulk.footerSelected': '{sessions} archived sessions will be deleted, with {items} optional actions selected. Unchecked items stay.',
+        'bulk.footerNone': '{sessions} archived sessions will be deleted. No optional artifacts are selected, so everything optional stays.',
+        'bulk.footerRetry': 'Retry uses the same session and artifact selections; already-removed items are not processed twice.',
+        'bulk.notice.warningTitle': 'Bulk cleanup needs attention',
+        'bulk.notice.deletedOne': 'Archived session deleted.',
+        'bulk.notice.deletedMany': '{count} archived sessions deleted.',
+        'bulk.notice.alreadyDeletedOne': 'The archived session was already deleted.',
+        'bulk.notice.alreadyDeletedMany': '{count} archived sessions were already deleted.',
+        'bulk.notice.includingAlreadyDeleted': 'Already deleted: {count}',
+        'bulk.notice.refreshFailed': 'DSH couldn’t refresh the session list after processing the request. It may still show deleted sessions.',
+        'bulk.count.completed': 'completed',
+        'bulk.count.failed': 'failed',
+        'bulk.count.warningSessions': 'sessions with warnings',
+        'error.archiveListFailed': 'Couldn’t load archived sessions. Try again.',
+        'error.bulkInventoryFailed': 'Couldn’t prepare the bulk cleanup review. Try again.',
+        'error.bulkPreviewTimeout': 'Preparing the cleanup review took too long. Try again; no sessions were deleted.',
+        'error.tooManySessions': 'You can clean up at most 500 archived sessions at once. Go back and select fewer.',
+        'error.invalidSelection': 'Select at least one archived session, then try again.',
+        'error.bulkDeleteGeneric': 'Couldn’t complete the bulk cleanup. Try again.',
       },
       zh: {
         'menu.delete': '删除已归档会话…',
+        'menu.bulkDelete': '批量删除已归档会话…',
         'dialog.title': '删除已归档会话及其相关记录？',
         'dialog.titleFailed': '无法准备删除操作',
         'dialog.close': '关闭',
@@ -203,6 +273,68 @@ window.__ModuleLoader__.load({
         'count.tasks': '任务',
         'count.attachments': '附件',
         'count.plugins': '插件',
+
+        'bulk.title': '批量清理已归档会话',
+        'bulk.description': '仅列出已归档的会话。在最终确认前不会移除任何内容；插件绝不会自动选中。',
+        'bulk.searchLabel': '搜索已归档会话',
+        'bulk.searchPlaceholder': '按标题、工作区或会话 ID 后缀搜索…',
+        'bulk.clearSearch': '清除搜索',
+        'bulk.total': '已归档会话：{count} 个',
+        'bulk.shown': '当前显示 {count} 个',
+        'bulk.selectedSummary': '已选 {selected} / {total} 个会话',
+        'bulk.selectAllShown': '全选当前显示的会话',
+        'bulk.clearSelection': '清除选择',
+        'bulk.reviewOne': '复核清理（1 个会话）',
+        'bulk.reviewMany': '复核清理（{count} 个会话）',
+        'bulk.pickerNote': '在清理复核页确认之前，不会删除任何内容。',
+        'bulk.loadingList': '正在加载已归档会话…',
+        'bulk.listErrorTitle': '无法加载已归档会话',
+        'bulk.loadingPreview': '正在为 {count} 个已归档会话准备清理复核…',
+        'bulk.targetCount': '{count} 个已选已归档会话',
+        'bulk.targetCountOne': '1 个已选已归档会话',
+        'bulk.previewErrorTitle': '无法准备批量清理复核',
+        'bulk.retryPreview': '重试准备复核',
+        'bulk.back': '返回选择会话',
+        'bulk.reviewTitleOne': '删除 1 个已归档会话及其记录的活动？',
+        'bulk.reviewTitle': '删除 {count} 个已归档会话及其记录的活动？',
+        'bulk.targetLabel': '已选已归档会话',
+        'bulk.showAll': '查看全部 {count} 个会话',
+        'bulk.workspaceUnknown': '未分配工作区',
+        'bulk.noArchivedTitle': '没有可清理的已归档会话',
+        'bulk.noArchivedBody': '请先归档对话，之后它会显示在这里。',
+        'bulk.noMatches': '没有符合搜索条件的已归档会话。',
+        'bulk.skippedOne': '1 个会话被跳过，不会被删除。',
+        'bulk.skippedMany': '{count} 个会话被跳过，不会被删除。',
+        'bulk.emptyPreviewTitle': '没有可复核的会话',
+        'bulk.emptyPreviewBody': '所选的会话都无法纳入此次清理；它们可能已被删除或不再处于归档状态。请返回重新选择。',
+        'bulk.emptyArtifactsBody': '记录的活动里没有需要在这里单独处理的内容。如果继续，每个所选会话及其 DSH 记录仍会被删除；此设备上的其他内容不会被移除。',
+        'bulk.alwaysTitle': '每个所选会话都会一并删除以下内容',
+        'bulk.alwaysNote': '每个所选会话的对话记录、DSH 元数据和归档归属都会被移除，即使没有选择任何可选项目。',
+        'bulk.optionalDescription': '此列表来自所选会话记录的活动。请逐项选择要移除或恢复的内容；未勾选的项目会保留。',
+        'bulk.deleting': '正在删除 {count} 个已归档会话…',
+        'bulk.confirmOne': '永久删除（1 个会话，已选 {items} 项）',
+        'bulk.confirmMany': '永久删除（{sessions} 个会话，已选 {items} 项）',
+        'bulk.retryOne': '重试删除（1 个会话，已选 {items} 项）',
+        'bulk.retryMany': '重试删除（{sessions} 个会话，已选 {items} 项）',
+        'bulk.footerSelected': '将删除 {sessions} 个已归档会话，并执行 {items} 项可选操作；未勾选的内容会保留。',
+        'bulk.footerNone': '将删除 {sessions} 个已归档会话；未选择任何可选项目，所有可选内容都会保留。',
+        'bulk.footerRetry': '重试会沿用相同的会话和项目选择；已移除的项目不会重复处理。',
+        'bulk.notice.warningTitle': '批量清理需要留意',
+        'bulk.notice.deletedOne': '已删除归档会话。',
+        'bulk.notice.deletedMany': '已删除 {count} 个已归档会话。',
+        'bulk.notice.alreadyDeletedOne': '该已归档会话此前已被删除。',
+        'bulk.notice.alreadyDeletedMany': '{count} 个已归档会话此前已被删除。',
+        'bulk.notice.includingAlreadyDeleted': '其中此前已删除：{count}',
+        'bulk.notice.refreshFailed': 'DSH 在处理请求后无法刷新会话列表，列表中可能仍显示已删除的会话。',
+        'bulk.count.completed': '已完成',
+        'bulk.count.failed': '失败',
+        'bulk.count.warningSessions': '有警告的会话',
+        'error.archiveListFailed': '无法加载已归档会话列表。请重试。',
+        'error.bulkInventoryFailed': '无法准备批量清理复核。请重试。',
+        'error.bulkPreviewTimeout': '准备清理复核耗时过长。请重试；没有删除任何会话。',
+        'error.tooManySessions': '一次最多可清理 500 个已归档会话。请返回并减少选择。',
+        'error.invalidSelection': '请至少选择一个已归档会话，然后重试。',
+        'error.bulkDeleteGeneric': '无法完成批量清理。请重试。',
       },
     }
 
@@ -1223,6 +1355,200 @@ window.__ModuleLoader__.load({
 }
 `
 
+    const BULK_CSS = `
+.dsh-asc-bulk-intro {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-bulk-search { position: relative; margin: 0 0 9px; }
+.dsh-asc-bulk-input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 38px;
+  padding: 0 40px 0 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 9px;
+  outline: none;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 30%, transparent);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+}
+.dsh-asc-bulk-input::placeholder { color: var(--dsw-alias-label-secondary); opacity: 0.86; }
+.dsh-asc-bulk-input:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.dsh-asc-bulk-search-clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .dsh-asc-bulk-search-clear:hover {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+.dsh-asc-bulk-search-clear:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.dsh-asc-bulk-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-asc-bulk-meta-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-secondary);
+}
+.dsh-asc-bulk-list {
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(40vh, 380px);
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 22%, transparent);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-secondary) 42%, transparent) transparent;
+}
+.dsh-asc-bulk-list .dsh-asc-item {
+  padding: 10px 12px;
+  border-radius: 0;
+}
+.dsh-asc-bulk-list .dsh-asc-item + .dsh-asc-item {
+  border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 76%, transparent);
+  border-radius: 0;
+}
+.dsh-asc-bulk-list .dsh-asc-item-title { font-weight: 500; }
+.dsh-asc-bulk-nomatch {
+  margin: 0;
+  padding: 22px 16px;
+  border: 1px dashed var(--dsw-alias-border-l2);
+  border-radius: 11px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.dsh-asc-bulk-target { display: block; }
+.dsh-asc-bulk-target-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+}
+.dsh-asc-bulk-target-count {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-asc-bulk-target-titles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  margin-top: 7px;
+}
+.dsh-asc-bulk-target-chip {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 24%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-bulk-more { margin-top: 8px; }
+.dsh-asc-bulk-more > summary {
+  width: fit-content;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-asc-bulk-more > summary:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.dsh-asc-bulk-more-list {
+  max-height: 144px;
+  overflow-y: auto;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.dsh-asc-bulk-more-list li {
+  padding: 3px 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dsh-asc-bulk-warning {
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 30%, transparent);
+  border-left: 3px solid var(--dsw-alias-state-warn-primary);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+}
+.dsh-asc-bulk-warning-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+.dsh-asc-bulk-warning-codes {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .dsh-asc-bulk-list .dsh-asc-item { padding: 10px 9px; }
+}
+`
+
     function TrashIcon({ className }) {
       return h('svg', {
         className,
@@ -1237,6 +1563,33 @@ window.__ModuleLoader__.load({
           d: 'M2.5 4.5h11M6 4.5V3.2c0-.39.31-.7.7-.7h2.6c.39 0 .7.31.7.7v1.3M4 4.5l.65 8.15c.06.78.72 1.35 1.5 1.35h3.7c.78 0 1.44-.57 1.5-1.35L12 4.5M6.6 7v4.2M9.4 7v4.2',
           stroke: 'currentColor',
           strokeWidth: 1.5,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+      )
+    }
+
+    function BulkTrashIcon({ className }) {
+      return h('svg', {
+        className,
+        viewBox: '0 0 18 18',
+        width: 14,
+        height: 14,
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M1.8 4.1h5M1.8 7h3.2M2.4 9.9h5.1',
+          stroke: 'currentColor',
+          strokeWidth: 1.35,
+          strokeLinecap: 'round',
+          opacity: 0.82,
+        }),
+        h('path', {
+          d: 'M8.9 5.3h7.1M11.6 5.3V4.1c0-.36.29-.65.65-.65h1.3c.36 0 .65.29.65.65v1.2M9.9 5.3l.45 7.45c.04.6.54 1.07 1.14 1.07h1.82c.6 0 1.1-.47 1.14-1.07l.45-7.45M11.9 7.7v3.85M13.95 7.7v3.85',
+          stroke: 'currentColor',
+          strokeWidth: 1.35,
           strokeLinecap: 'round',
           strokeLinejoin: 'round',
         }),
@@ -1367,6 +1720,9 @@ window.__ModuleLoader__.load({
             defaultSelected: sourceItem.defaultSelected === true && !disabled && action !== 'none',
             disabled,
             self: sourceItem.self === true,
+            originalId: typeof sourceItem.originalId === 'string' ? sourceItem.originalId : '',
+            sessionId: typeof sourceItem.sessionId === 'string' ? sourceItem.sessionId : '',
+            sessionTitle: typeof sourceItem.sessionTitle === 'string' ? sourceItem.sessionTitle : '',
           })
         }
         if (items.length === 0) continue
@@ -1472,6 +1828,166 @@ window.__ModuleLoader__.load({
       }
       const all = Array.from(counts.entries())
       return { total: raw.length, codes: all.slice(0, 8), omitted: Math.max(0, all.length - 8) }
+    }
+
+    function requestLocale() {
+      try { return document.documentElement.lang || navigator.language || 'zh-CN' } catch { return 'zh-CN' }
+    }
+
+    function normalizeArchivedList(raw) {
+      if (raw === null || typeof raw !== 'object' || raw.ok !== true || !Array.isArray(raw.sessions)) return null
+      const sessions = []
+      const seen = new Set()
+      for (const item of raw.sessions) {
+        if (item === null || typeof item !== 'object' || typeof item.sessionId !== 'string' || item.sessionId.length === 0 || seen.has(item.sessionId)) continue
+        seen.add(item.sessionId)
+        sessions.push({
+          sessionId: item.sessionId,
+          title: typeof item.title === 'string' ? item.title : '',
+          workspace: typeof item.workspace === 'string' ? item.workspace : '',
+          updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : 0,
+          order: typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : sessions.length,
+        })
+      }
+      return {
+        total: typeof raw.total === 'number' && Number.isFinite(raw.total) && raw.total >= 0 ? raw.total : sessions.length,
+        sessions,
+      }
+    }
+
+    function normalizeBulkInventory(raw, requestedSessionIds) {
+      if (raw === null || typeof raw !== 'object' || raw.bulk !== true || !Array.isArray(raw.sessions)) return null
+      const base = normalizeInventory(raw, '__bulk__')
+      if (base === null) return null
+      const requested = new Set(Array.isArray(requestedSessionIds) ? requestedSessionIds : [])
+      const sessions = []
+      const listed = new Set()
+      for (const session of raw.sessions) {
+        if (session === null || typeof session !== 'object' || typeof session.sessionId !== 'string' || !requested.has(session.sessionId) || listed.has(session.sessionId)) continue
+        listed.add(session.sessionId)
+        sessions.push({ sessionId: session.sessionId, title: typeof session.title === 'string' ? session.title : '' })
+      }
+      const skippedSessions = []
+      if (Array.isArray(raw.skippedSessions)) {
+        for (const skipped of raw.skippedSessions) {
+          if (skipped === null || typeof skipped !== 'object' || typeof skipped.sessionId !== 'string') continue
+          skippedSessions.push({ sessionId: skipped.sessionId, code: normalizeSkippedCode(skipped.code) || 'UNKNOWN' })
+        }
+      }
+      const groups = []
+      for (const group of base.groups) {
+        const items = group.items.filter(item => listed.has(item.sessionId) && item.originalId.length > 0)
+        if (items.length > 0) groups.push({ ...group, items })
+      }
+      return { ...base, bulk: true, sessions, skippedSessions, groups }
+    }
+
+    function shortSessionId(sessionId) {
+      return sessionId.length > 8 ? `…${sessionId.slice(-8)}` : sessionId
+    }
+
+    function matchesArchivedSession(session, query) {
+      const terms = typeof query === 'string' ? query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean) : []
+      if (terms.length === 0) return true
+      const title = session.title.toLocaleLowerCase()
+      const workspace = session.workspace.toLocaleLowerCase()
+      const id = session.sessionId.toLocaleLowerCase()
+      return terms.every(term => {
+        const idTerm = term.startsWith('…') ? term.slice(1) : term
+        return title.includes(term) || workspace.includes(term) || (idTerm.length > 0 && id.includes(idTerm))
+      })
+    }
+
+    function filterArchivedSessions(sessions, query) {
+      return sessions.filter(session => matchesArchivedSession(session, query))
+    }
+
+    function bulkErrorKeyFor(code, scope, variant) {
+      if (code === 'RESULT_UNCONFIRMED') return errorKeyFor(code, scope, variant)
+      if (code === 'NETWORK_ERROR') {
+        if (variant === 'timeout' && scope === 'preview') return 'error.bulkPreviewTimeout'
+        if (variant === 'timeout') return 'error.networkTimeout'
+        return 'error.network'
+      }
+      if (code === 'ARCHIVE_LIST_FAILED') return 'error.archiveListFailed'
+      if (code === 'TOO_MANY_SESSIONS') return 'error.tooManySessions'
+      if (code === 'INVALID_SELECTION') return 'error.invalidSelection'
+      if (code === 'INVENTORY_FAILED') return scope === 'preview' ? 'error.bulkInventoryFailed' : 'error.inventoryFailed'
+      if (code === 'GENERIC') {
+        if (scope === 'delete') return 'error.bulkDeleteGeneric'
+        return scope === 'preview' ? 'error.bulkInventoryFailed' : 'error.archiveListFailed'
+      }
+      if (typeof code === 'string' && ERROR_KEYS[code] !== undefined) return ERROR_KEYS[code]
+      if (scope === 'delete') return 'error.bulkDeleteGeneric'
+      return scope === 'preview' ? 'error.bulkInventoryFailed' : 'error.archiveListFailed'
+    }
+
+    function summarizeBulkResults(payload) {
+      const results = Array.isArray(payload?.results) ? payload.results : []
+      const removed = {}
+      const skippedEntries = []
+      const failedCounts = new Map()
+      let succeeded = 0
+      let alreadyDeleted = 0
+      let failed = 0
+      let sessionsWithWarnings = 0
+      let pendingRestart = false
+      let warningCount = 0
+      for (const result of results) {
+        if (result !== null && typeof result === 'object' && result.ok === true) {
+          succeeded += 1
+          if (result.alreadyDeleted === true) alreadyDeleted += 1
+          const counts = parseRemoved(result.removed)
+          for (const [key, count] of Object.entries(counts)) removed[key] = (removed[key] || 0) + count
+          const skipped = Array.isArray(result.skipped) ? result.skipped : []
+          for (const entry of skipped) skippedEntries.push(entry)
+          const warnings = Array.isArray(result.warnings) ? result.warnings.length : 0
+          warningCount += warnings
+          if (skipped.length > 0 || warnings > 0) sessionsWithWarnings += 1
+          if (result.pendingRestart === true) pendingRestart = true
+        } else {
+          failed += 1
+          const rawCode = result !== null && typeof result === 'object' && result.error !== null && typeof result.error === 'object' ? result.error.code : undefined
+          const code = normalizeSkippedCode(rawCode) || 'UNKNOWN'
+          failedCounts.set(code, (failedCounts.get(code) || 0) + 1)
+        }
+      }
+      if (!pendingRestart && typeof payload?.summary?.pendingRestart === 'number' && payload.summary.pendingRestart > 0) pendingRestart = true
+      const failedCodes = Array.from(failedCounts.entries())
+      return {
+        total: results.length,
+        succeeded,
+        alreadyDeleted,
+        failed,
+        sessionsWithWarnings,
+        pendingRestart,
+        removed,
+        skipped: summarizeSkipped(skippedEntries),
+        warningCount,
+        failedCodes: failedCodes.slice(0, 8),
+        failedOmitted: Math.max(0, failedCodes.length - 8),
+      }
+    }
+
+    function buildBulkSelections(inventory, selectedIds) {
+      const sessionIds = []
+      const targets = new Set()
+      for (const session of inventory.sessions) {
+        if (typeof session.sessionId === 'string' && !targets.has(session.sessionId)) {
+          targets.add(session.sessionId)
+          sessionIds.push(session.sessionId)
+        }
+      }
+      const selections = {}
+      for (const group of inventory.groups) {
+        for (const item of group.items) {
+          if (!isSelectable(item, group) || !selectedIds.has(item.id)) continue
+          if (!targets.has(item.sessionId) || item.originalId.length === 0) continue
+          if (!Object.hasOwn(selections, item.sessionId)) selections[item.sessionId] = []
+          if (!selections[item.sessionId].includes(item.originalId)) selections[item.sessionId].push(item.originalId)
+        }
+      }
+      return { sessionIds, selections }
     }
 
     function createController(refreshSessions) {
@@ -1870,6 +2386,554 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function createBulkController(refreshSessions) {
+      let state = {
+        target: null,
+        phase: 'idle',
+        sessions: [],
+        total: 0,
+        query: '',
+        selectedSessionIds: new Set(),
+        previewInventory: null,
+        selectedIds: new Set(),
+        errorCode: null,
+        errorDetail: '',
+        errorScope: null,
+        errorVariant: null,
+        closeReason: null,
+        notice: null,
+      }
+      let generation = 0
+      let activeAbort = null
+      let disposed = false
+      let noticeSequence = 0
+      let noticeTimer
+      const listeners = new Set()
+
+      const publish = (patch) => {
+        if (disposed) return
+        state = { ...state, ...patch }
+        for (const listener of [...listeners]) {
+          try { listener() } catch (error) { console.error('[archived-session-cleaner] bulk listener failed:', error) }
+        }
+      }
+
+      const abortActive = () => {
+        const abort = activeAbort
+        activeAbort = null
+        if (abort !== null) {
+          try { abort.abort() } catch (error) { console.warn('[archived-session-cleaner] could not abort bulk request:', error) }
+        }
+      }
+
+      const clearNoticeTimer = () => {
+        if (noticeTimer !== undefined) {
+          clearTimeout(noticeTimer)
+          noticeTimer = undefined
+        }
+      }
+
+      const isCurrent = (token) => !disposed && token === generation
+
+      const logFailure = (label, code, detail, extra) => {
+        if (extra !== undefined) console.warn(label, code, detail, extra)
+        else console.warn(label, code, detail)
+      }
+
+      const showNotice = (notice) => {
+        clearNoticeTimer()
+        noticeSequence += 1
+        const stored = { ...notice, id: noticeSequence }
+        publish({
+          target: null,
+          phase: 'idle',
+          sessions: [],
+          total: 0,
+          query: '',
+          selectedSessionIds: new Set(),
+          previewInventory: null,
+          selectedIds: new Set(),
+          errorCode: null,
+          errorDetail: '',
+          errorScope: null,
+          errorVariant: null,
+          closeReason: 'success',
+          notice: stored,
+        })
+        if (stored.kind === 'success') {
+          noticeTimer = setTimeout(() => {
+            noticeTimer = undefined
+            if (disposed) return
+            if (state.notice !== null && state.notice.id === stored.id) publish({ notice: null })
+          }, SUCCESS_NOTICE_MS)
+        }
+      }
+
+      const failPreview = (code, variant, detail) => {
+        publish({
+          phase: 'review',
+          previewInventory: null,
+          selectedIds: new Set(),
+          errorCode: code,
+          errorVariant: variant || null,
+          errorScope: 'preview',
+          errorDetail: detail || '',
+        })
+      }
+
+      const loadList = async (token) => {
+        const abort = new AbortController()
+        activeAbort = abort
+        let timedOut = false
+        const timeout = setTimeout(() => {
+          timedOut = true
+          try { abort.abort() } catch (error) { console.warn('[archived-session-cleaner] archived list abort failed:', error) }
+        }, ARCHIVE_LIST_TIMEOUT_MS)
+        try {
+          let response
+          try {
+            response = await fetch(ARCHIVED_ROUTE, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { accept: 'application/json', 'content-type': 'application/json' },
+              body: JSON.stringify({ locale: requestLocale() }),
+              signal: abort.signal,
+            })
+          } catch (error) {
+            if (!isCurrent(token)) return
+            console.warn('[archived-session-cleaner] archived list request failed:', error)
+            publish({
+              phase: 'list-error',
+              sessions: [],
+              total: 0,
+              selectedSessionIds: new Set(),
+              errorCode: 'NETWORK_ERROR',
+              errorVariant: timedOut ? 'timeout' : 'network',
+              errorScope: 'list',
+              errorDetail: error instanceof Error ? error.message : String(error),
+            })
+            return
+          }
+          if (!isCurrent(token)) return
+          let payload = null
+          try { payload = await response.json() } catch { payload = null }
+          if (!isCurrent(token)) return
+          if (!response.ok || payload === null || typeof payload !== 'object' || payload.ok !== true) {
+            const explicitCode = typeof payload?.error?.code === 'string'
+            const code = explicitCode ? payload.error.code : (response.ok ? (timedOut ? 'NETWORK_ERROR' : 'ARCHIVE_LIST_FAILED') : 'GENERIC')
+            const detail = typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+            logFailure('[archived-session-cleaner] archived list rejected:', code, detail, payload?.error?.details)
+            publish({
+              phase: 'list-error',
+              sessions: [],
+              total: 0,
+              selectedSessionIds: new Set(),
+              errorCode: timedOut && !explicitCode ? 'NETWORK_ERROR' : code,
+              errorVariant: timedOut && !explicitCode ? 'timeout' : null,
+              errorScope: 'list',
+              errorDetail: detail,
+            })
+            return
+          }
+          const list = normalizeArchivedList(payload)
+          if (list === null) {
+            console.warn('[archived-session-cleaner] archived list response was not usable')
+            publish({
+              phase: 'list-error',
+              sessions: [],
+              total: 0,
+              selectedSessionIds: new Set(),
+              errorCode: 'ARCHIVE_LIST_FAILED',
+              errorVariant: null,
+              errorScope: 'list',
+              errorDetail: 'Invalid archived list envelope',
+            })
+            return
+          }
+          publish({
+            phase: 'picker',
+            sessions: list.sessions,
+            total: list.total,
+            selectedSessionIds: new Set(),
+            errorCode: null,
+            errorVariant: null,
+            errorScope: null,
+            errorDetail: '',
+          })
+        } finally {
+          clearTimeout(timeout)
+          if (activeAbort === abort) activeAbort = null
+        }
+      }
+
+      const loadPreview = async (token, sessionIds) => {
+        const abort = new AbortController()
+        activeAbort = abort
+        let timedOut = false
+        const timeout = setTimeout(() => {
+          timedOut = true
+          try { abort.abort() } catch (error) { console.warn('[archived-session-cleaner] bulk preview abort failed:', error) }
+        }, BULK_INVENTORY_TIMEOUT_MS)
+        try {
+          let response
+          try {
+            response = await fetch(BULK_INVENTORY_ROUTE, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { accept: 'application/json', 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionIds, locale: requestLocale() }),
+              signal: abort.signal,
+            })
+          } catch (error) {
+            if (!isCurrent(token)) return
+            console.warn('[archived-session-cleaner] bulk preview request failed:', error)
+            failPreview('NETWORK_ERROR', timedOut ? 'timeout' : 'network', error instanceof Error ? error.message : String(error))
+            return
+          }
+          if (!isCurrent(token)) return
+          let payload = null
+          try { payload = await response.json() } catch { payload = null }
+          if (!isCurrent(token)) return
+          if (!response.ok || payload === null || typeof payload !== 'object' || payload.ok !== true) {
+            const explicitCode = typeof payload?.error?.code === 'string'
+            const code = explicitCode ? payload.error.code : (response.ok ? (timedOut ? 'NETWORK_ERROR' : 'INVENTORY_FAILED') : 'GENERIC')
+            const detail = typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+            logFailure('[archived-session-cleaner] bulk preview rejected:', code, detail, payload?.error?.details)
+            failPreview(timedOut && !explicitCode ? 'NETWORK_ERROR' : code, timedOut && !explicitCode ? 'timeout' : null, detail)
+            return
+          }
+          const inventory = normalizeBulkInventory(payload.inventory, sessionIds)
+          if (inventory === null) {
+            console.warn('[archived-session-cleaner] bulk preview response was not usable for this selection')
+            failPreview('INVENTORY_FAILED', null, 'Invalid bulk inventory envelope')
+            return
+          }
+          publish({
+            phase: 'review',
+            previewInventory: inventory,
+            selectedIds: defaultSelection(inventory),
+            errorCode: null,
+            errorVariant: null,
+            errorScope: null,
+            errorDetail: '',
+          })
+        } finally {
+          clearTimeout(timeout)
+          if (activeAbort === abort) activeAbort = null
+        }
+      }
+
+      const refreshSerially = async (token, attempts) => {
+        let lastFailed = false
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+          if (!isCurrent(token)) return { stale: true, failed: lastFailed }
+          try {
+            await refreshSessions()
+            lastFailed = false
+          } catch (error) {
+            lastFailed = true
+            console.warn(`[archived-session-cleaner] bulk session list refresh ${attempt + 1} failed:`, error)
+          }
+          if (!isCurrent(token)) return { stale: true, failed: lastFailed }
+        }
+        return { stale: false, failed: lastFailed }
+      }
+
+      const failBulkDelete = async (token, variant, error) => {
+        const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error || '')
+        console.warn('[archived-session-cleaner] bulk deletion could not be confirmed:', detail)
+        await refreshSerially(token, 1)
+        if (!isCurrent(token)) return
+        publish({
+          phase: 'review',
+          errorCode: 'RESULT_UNCONFIRMED',
+          errorVariant: variant || null,
+          errorScope: 'delete',
+          errorDetail: detail,
+        })
+      }
+
+      const toggleSelectedIds = (ids) => {
+        if (ids.length === 0) return
+        const next = new Set(state.selectedIds)
+        const allSelected = ids.every(id => next.has(id))
+        for (const id of ids) {
+          if (allSelected) next.delete(id)
+          else next.add(id)
+        }
+        publish({ selectedIds: next })
+      }
+
+      return {
+        getState: () => state,
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        open(target) {
+          if (disposed || target === null || typeof target !== 'object' || state.phase === 'deleting') return
+          generation += 1
+          const token = generation
+          abortActive()
+          const returnFocus = target.returnFocus !== null && typeof target.returnFocus === 'object' && typeof target.returnFocus.focus === 'function'
+            ? target.returnFocus
+            : null
+          publish({
+            target: { returnFocus },
+            phase: 'loading-list',
+            sessions: [],
+            total: 0,
+            query: '',
+            selectedSessionIds: new Set(),
+            previewInventory: null,
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+            closeReason: null,
+          })
+          void loadList(token)
+        },
+        cancel() {
+          if (disposed || state.phase === 'deleting') return
+          generation += 1
+          abortActive()
+          publish({
+            target: null,
+            phase: 'idle',
+            sessions: [],
+            total: 0,
+            query: '',
+            selectedSessionIds: new Set(),
+            previewInventory: null,
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+            closeReason: 'cancel',
+          })
+        },
+        retryList() {
+          if (disposed || state.target === null || state.phase !== 'list-error') return
+          generation += 1
+          const token = generation
+          abortActive()
+          publish({
+            phase: 'loading-list',
+            sessions: [],
+            total: 0,
+            selectedSessionIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+          void loadList(token)
+        },
+        setQuery(query) {
+          if (disposed || state.phase !== 'picker' || typeof query !== 'string') return
+          if (query !== state.query) publish({ query })
+        },
+        toggleSession(sessionId, checked) {
+          if (disposed || state.phase !== 'picker') return
+          if (!state.sessions.some(session => session.sessionId === sessionId)) return
+          const want = checked === true
+          if (state.selectedSessionIds.has(sessionId) === want) return
+          const next = new Set(state.selectedSessionIds)
+          if (want) next.add(sessionId)
+          else next.delete(sessionId)
+          publish({ selectedSessionIds: next })
+        },
+        toggleAllShown() {
+          if (disposed || state.phase !== 'picker') return
+          const ids = filterArchivedSessions(state.sessions, state.query).map(session => session.sessionId)
+          if (ids.length === 0) return
+          const next = new Set(state.selectedSessionIds)
+          const allSelected = ids.every(id => next.has(id))
+          for (const id of ids) {
+            if (allSelected) next.delete(id)
+            else next.add(id)
+          }
+          publish({ selectedSessionIds: next })
+        },
+        clearSessionSelection() {
+          if (disposed || state.phase !== 'picker' || state.selectedSessionIds.size === 0) return
+          publish({ selectedSessionIds: new Set() })
+        },
+        confirmPicker() {
+          if (disposed || state.target === null || state.phase !== 'picker' || state.selectedSessionIds.size === 0) return
+          const sessionIds = state.sessions.filter(session => state.selectedSessionIds.has(session.sessionId)).map(session => session.sessionId)
+          if (sessionIds.length === 0) return
+          generation += 1
+          const token = generation
+          abortActive()
+          publish({
+            phase: 'loading-preview',
+            previewInventory: null,
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+          void loadPreview(token, sessionIds)
+        },
+        retryPreview() {
+          if (disposed || state.target === null || state.phase !== 'review' || state.previewInventory !== null || state.errorScope !== 'preview') return
+          const sessionIds = state.sessions.filter(session => state.selectedSessionIds.has(session.sessionId)).map(session => session.sessionId)
+          if (sessionIds.length === 0) return
+          generation += 1
+          const token = generation
+          abortActive()
+          publish({
+            phase: 'loading-preview',
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+          void loadPreview(token, sessionIds)
+        },
+        backToPicker() {
+          if (disposed || state.target === null || state.phase !== 'review' || state.errorScope === 'delete') return
+          generation += 1
+          abortActive()
+          publish({
+            phase: 'picker',
+            previewInventory: null,
+            selectedIds: new Set(),
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+        },
+        toggleItem(id, checked) {
+          if (disposed || state.phase !== 'review' || state.previewInventory === null) return
+          const found = findItem(state.previewInventory, id)
+          if (found === null || !isSelectable(found.item, found.group)) return
+          const want = checked === true
+          if (state.selectedIds.has(id) === want) return
+          const next = new Set(state.selectedIds)
+          if (want) next.add(id)
+          else next.delete(id)
+          publish({ selectedIds: next })
+        },
+        toggleGroup(groupId) {
+          if (disposed || state.phase !== 'review' || state.previewInventory === null) return
+          const group = state.previewInventory.groups.find(candidate => candidate.id === groupId)
+          if (group === undefined || group.id === 'plugins') return
+          toggleSelectedIds(group.items.filter(item => isAutoEligible(item, group)).map(item => item.id))
+        },
+        toggleAll() {
+          if (disposed || state.phase !== 'review' || state.previewInventory === null) return
+          const ids = []
+          for (const group of state.previewInventory.groups) {
+            for (const item of group.items) {
+              if (isAutoEligible(item, group)) ids.push(item.id)
+            }
+          }
+          toggleSelectedIds(ids)
+        },
+        clearSelection() {
+          if (disposed || state.phase !== 'review' || state.previewInventory === null || state.selectedIds.size === 0) return
+          publish({ selectedIds: new Set() })
+        },
+        async confirmDelete() {
+          if (disposed || state.target === null || state.previewInventory === null || state.phase !== 'review') return
+          const inventory = state.previewInventory
+          const request = buildBulkSelections(inventory, state.selectedIds)
+          if (request.sessionIds.length === 0) return
+          generation += 1
+          const token = generation
+          abortActive()
+          publish({
+            phase: 'deleting',
+            errorCode: null,
+            errorDetail: '',
+            errorScope: null,
+            errorVariant: null,
+          })
+
+          const abort = new AbortController()
+          activeAbort = abort
+          let timedOut = false
+          const timeout = setTimeout(() => {
+            timedOut = true
+            try { abort.abort() } catch (error) { console.warn('[archived-session-cleaner] bulk deletion abort failed:', error) }
+          }, BULK_DELETE_TIMEOUT_MS)
+          try {
+            let response
+            try {
+              response = await fetch(BULK_DELETE_ROUTE, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { accept: 'application/json', 'content-type': 'application/json' },
+                body: JSON.stringify({ sessionIds: request.sessionIds, selections: request.selections }),
+                signal: abort.signal,
+              })
+            } catch (error) {
+              if (!isCurrent(token)) return
+              await failBulkDelete(token, timedOut ? 'timeout' : 'network', error)
+              return
+            }
+            if (!isCurrent(token)) return
+            let payload = null
+            try { payload = await response.json() } catch { payload = null }
+            if (!isCurrent(token)) return
+            const hasObjectPayload = payload !== null && typeof payload === 'object'
+            const validSuccess = response.ok && hasObjectPayload && payload.ok === true && Array.isArray(payload.results)
+            if (!validSuccess) {
+              const code = hasObjectPayload && typeof payload?.error?.code === 'string' ? payload.error.code : null
+              const detail = hasObjectPayload && typeof payload?.error?.message === 'string' ? payload.error.message : `HTTP ${response.status}`
+              const details = hasObjectPayload ? payload?.error?.details : undefined
+              if (response.ok && (code === null || payload.ok === true)) {
+                await failBulkDelete(token, timedOut ? 'timeout' : 'invalidResponse', new Error(`Unconfirmed bulk response (${detail})`))
+                return
+              }
+              logFailure('[archived-session-cleaner] bulk deletion rejected:', code || 'GENERIC', detail, details)
+              publish({
+                phase: 'review',
+                errorCode: code || 'GENERIC',
+                errorVariant: null,
+                errorScope: 'delete',
+                errorDetail: detail,
+              })
+              return
+            }
+            const summary = summarizeBulkResults(payload)
+            const refresh = await refreshSerially(token, 2)
+            if (refresh.stale) return
+            const warning = summary.failed > 0 || summary.sessionsWithWarnings > 0 || summary.skipped.total > 0 || refresh.failed
+            showNotice({
+              bulk: true,
+              kind: warning ? 'warning' : 'success',
+              ...summary,
+              refreshFailed: refresh.failed,
+            })
+          } finally {
+            clearTimeout(timeout)
+            if (activeAbort === abort) activeAbort = null
+          }
+        },
+        dismissNotice() {
+          if (disposed || state.notice === null) return
+          clearNoticeTimer()
+          publish({ notice: null })
+        },
+        dispose() {
+          disposed = true
+          generation += 1
+          abortActive()
+          clearNoticeTimer()
+          listeners.clear()
+        },
+      }
+    }
+
     function useControllerState(controller) {
       const [state, setState] = React.useState(() => controller.getState())
       React.useEffect(() => {
@@ -2111,10 +3175,10 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ErrorAlert({ code, scope, variant, t }) {
+    function ErrorAlert({ code, scope, variant, t, message }) {
       return h('div', { className: 'dsh-asc-alert', role: 'alert' },
         h(WarningIcon, { className: 'dsh-asc-alert-icon' }),
-        h('p', { className: 'dsh-asc-alert-text', id: 'dsh-asc-dialog-error' }, t(errorKeyFor(code, scope, variant))),
+        h('p', { className: 'dsh-asc-alert-text', id: 'dsh-asc-dialog-error' }, message || t(errorKeyFor(code, scope, variant))),
       )
     }
 
@@ -2166,6 +3230,240 @@ window.__ModuleLoader__.load({
           title: t('notice.dismiss'),
           onClick: onDismiss,
         }, h(CloseIcon)),
+      )
+    }
+
+    function BulkNoticeView({ notice, t, onDismiss }) {
+      const warning = notice.kind === 'warning'
+      let title
+      if (warning) title = t('bulk.notice.warningTitle')
+      else if (notice.succeeded > 0 && notice.alreadyDeleted === notice.succeeded) {
+        title = t(notice.succeeded === 1 ? 'bulk.notice.alreadyDeletedOne' : 'bulk.notice.alreadyDeletedMany', { count: notice.succeeded })
+      } else {
+        title = t(notice.succeeded === 1 ? 'bulk.notice.deletedOne' : 'bulk.notice.deletedMany', { count: notice.succeeded })
+      }
+      const paragraphs = []
+      if (warning) {
+        const counts = [
+          t('notice.countItem', { label: t('bulk.count.completed'), count: notice.succeeded }),
+          t('notice.countItem', { label: t('bulk.count.failed'), count: notice.failed }),
+          t('notice.countItem', { label: t('bulk.count.warningSessions'), count: notice.sessionsWithWarnings }),
+        ]
+        paragraphs.push({ key: 'summary', text: counts.join(' · ') })
+      }
+      if (notice.alreadyDeleted > 0 && !(notice.succeeded === notice.alreadyDeleted && !warning)) {
+        paragraphs.push({ key: 'already', text: t('bulk.notice.includingAlreadyDeleted', { count: notice.alreadyDeleted }), meta: true })
+      }
+      if (notice.refreshFailed) paragraphs.push({ key: 'refresh', text: t('bulk.notice.refreshFailed') })
+
+      const completed = []
+      for (const key of REMOVED_KEYS) {
+        const count = notice.removed[key]
+        if (typeof count === 'number' && count > 0) completed.push(t('notice.countItem', { label: t(`count.${key}`), count }))
+      }
+      if (completed.length > 0) {
+        paragraphs.push({ key: 'completed', text: `${t('notice.completed')} — ${completed.join(' · ')}`, meta: true })
+      }
+      if (warning && notice.skipped.total > 0) {
+        const codes = notice.skipped.codes.map(([code, count]) => `${code === 'UNKNOWN' ? t('notice.unknownCode') : code} × ${count}`)
+        if (notice.skipped.omitted > 0) codes.push(`+${notice.skipped.omitted}`)
+        paragraphs.push({ key: 'skipped', text: `${t('notice.notRemoved')} — ${codes.join(', ')}`, meta: true })
+      }
+      if (warning && notice.failedCodes.length > 0) {
+        const codes = notice.failedCodes.map(([code, count]) => `${code === 'UNKNOWN' ? t('notice.unknownCode') : code} × ${count}`)
+        if (notice.failedOmitted > 0) codes.push(`+${notice.failedOmitted}`)
+        paragraphs.push({ key: 'failed', text: `${t('bulk.count.failed')} — ${codes.join(', ')}`, meta: true })
+      }
+      if (warning && notice.warningCount > 0) {
+        paragraphs.push({ key: 'warnings', text: t('notice.countItem', { label: t('notice.warnings'), count: notice.warningCount }), meta: true })
+      }
+      if (notice.pendingRestart) paragraphs.push({ key: 'restart', text: t('notice.pendingRestart') })
+      return h('div', {
+        className: `dsh-asc-notice dsh-asc-notice-${notice.kind}`,
+        role: warning ? 'alert' : 'status',
+        'aria-live': warning ? 'assertive' : 'polite',
+        'aria-atomic': 'true',
+      },
+        h(warning ? WarningIcon : SuccessIcon, { className: 'dsh-asc-notice-icon' }),
+        h('div', { className: 'dsh-asc-notice-body' },
+          h('p', { className: 'dsh-asc-notice-title' }, title),
+          paragraphs.map(paragraph => h('p', {
+            key: paragraph.key,
+            className: paragraph.meta ? 'dsh-asc-notice-meta' : 'dsh-asc-notice-text',
+          }, paragraph.text)),
+        ),
+        h('button', {
+          type: 'button',
+          className: 'dsh-asc-notice-dismiss',
+          'aria-label': t('notice.dismiss'),
+          title: t('notice.dismiss'),
+          onClick: onDismiss,
+        }, h(CloseIcon)),
+      )
+    }
+
+    function BulkTargetBanner({ sessions, t }) {
+      const shown = sessions.slice(0, 3)
+      const titleOf = session => session.title || t('dialog.untitled')
+      return h('div', { className: 'dsh-asc-target dsh-asc-bulk-target' },
+        h('div', { className: 'dsh-asc-bulk-target-head' },
+          h('span', { className: 'dsh-asc-target-label' }, t('bulk.targetLabel')),
+          h('strong', { className: 'dsh-asc-bulk-target-count' }, t(sessions.length === 1 ? 'bulk.targetCountOne' : 'bulk.targetCount', { count: sessions.length })),
+        ),
+        h('div', { className: 'dsh-asc-bulk-target-titles' },
+          shown.map(session => h('span', { key: session.sessionId, className: 'dsh-asc-bulk-target-chip', title: titleOf(session) }, titleOf(session))),
+        ),
+        sessions.length > 3 && h('details', { className: 'dsh-asc-bulk-more' },
+          h('summary', null, t('bulk.showAll', { count: sessions.length })),
+          h('ul', { className: 'dsh-asc-bulk-more-list' },
+            sessions.map(session => h('li', { key: session.sessionId }, titleOf(session))),
+          ),
+        ),
+      )
+    }
+
+    function BulkAlwaysDeletedCard({ t }) {
+      return h('section', { className: 'dsh-asc-always', 'aria-labelledby': 'dsh-asc-always-title' },
+        h('h3', { id: 'dsh-asc-always-title', className: 'dsh-asc-always-title' },
+          h('span', { className: 'dsh-asc-always-mark', 'aria-hidden': 'true' }),
+          t('bulk.alwaysTitle'),
+        ),
+        h('ul', { className: 'dsh-asc-always-list' },
+          ['always.log', 'always.metadata', 'always.assignment'].map(key => h('li', { key, className: 'dsh-asc-always-chip' }, t(key))),
+        ),
+        h('p', { className: 'dsh-asc-always-note' }, t('bulk.alwaysNote')),
+      )
+    }
+
+    function BulkSessionRow({ session, selected, t, onToggle }) {
+      const title = session.title || t('dialog.untitled')
+      const workspace = session.workspace || t('bulk.workspaceUnknown')
+      return h('label', { className: 'dsh-asc-item dsh-asc-bulk-row' },
+        h('input', {
+          type: 'checkbox',
+          className: 'dsh-asc-checkbox dsh-asc-item-checkbox',
+          checked: selected,
+          onChange: event => onToggle(session.sessionId, event.target.checked),
+        }),
+        h('span', { className: 'dsh-asc-item-content' },
+          h('span', { className: 'dsh-asc-item-title', title }, title),
+          h('span', { className: 'dsh-asc-subtitle', title: session.sessionId }, `${workspace} · ${shortSessionId(session.sessionId)}`),
+        ),
+      )
+    }
+
+    function BulkPicker({ state, controller, t }) {
+      const sessions = state.sessions
+      const visible = filterArchivedSessions(sessions, state.query)
+      if (sessions.length === 0) {
+        return h(React.Fragment, null,
+          h('p', { id: 'dsh-asc-bulk-intro', className: 'dsh-asc-bulk-intro' }, t('bulk.description')),
+          h('div', { className: 'dsh-asc-empty' },
+            h('span', { className: 'dsh-asc-empty-icon', 'aria-hidden': 'true' }, h(SuccessIcon)),
+            h('h3', { className: 'dsh-asc-empty-title' }, t('bulk.noArchivedTitle')),
+            h('p', { className: 'dsh-asc-empty-body' }, t('bulk.noArchivedBody')),
+          ),
+        )
+      }
+      const selectedCount = state.selectedSessionIds.size
+      const shownSelected = visible.filter(session => state.selectedSessionIds.has(session.sessionId)).length
+      const checked = visible.length > 0 && shownSelected === visible.length
+      const indeterminate = shownSelected > 0 && shownSelected < visible.length
+      const filtered = state.query.trim().length > 0
+      return h(React.Fragment, null,
+        h('p', { id: 'dsh-asc-bulk-intro', className: 'dsh-asc-bulk-intro' }, t('bulk.description')),
+        h('div', { className: 'dsh-asc-bulk-search' },
+          h('input', {
+            type: 'search',
+            className: 'dsh-asc-bulk-input',
+            value: state.query,
+            placeholder: t('bulk.searchPlaceholder'),
+            'aria-label': t('bulk.searchLabel'),
+            autoComplete: 'off',
+            spellCheck: false,
+            onChange: event => controller.setQuery(event.target.value),
+          }),
+          state.query.length > 0 && h('button', {
+            type: 'button',
+            className: 'dsh-asc-bulk-search-clear',
+            'aria-label': t('bulk.clearSearch'),
+            title: t('bulk.clearSearch'),
+            onClick: () => controller.setQuery(''),
+          }, h(CloseIcon)),
+        ),
+        h('div', { className: 'dsh-asc-bulk-meta' },
+          h('span', null, t('bulk.total', { count: state.total })),
+          filtered && h('span', { className: 'dsh-asc-bulk-meta-dot', 'aria-hidden': 'true' }),
+          filtered && h('span', null, t('bulk.shown', { count: visible.length })),
+        ),
+        h('div', { className: 'dsh-asc-selection' },
+          h('label', { className: 'dsh-asc-master', title: t('bulk.selectAllShown') },
+            h(TriCheckbox, {
+              checked,
+              indeterminate,
+              disabled: visible.length === 0,
+              onChange: () => controller.toggleAllShown(),
+            }),
+            h('span', null, t('bulk.selectAllShown')),
+          ),
+          h('span', { className: 'dsh-asc-selection-count' }, t('bulk.selectedSummary', { selected: selectedCount, total: sessions.length })),
+          h('button', {
+            type: 'button',
+            className: 'dsh-asc-clear',
+            'aria-disabled': selectedCount === 0 ? 'true' : undefined,
+            onClick: () => { if (selectedCount > 0) controller.clearSessionSelection() },
+          }, t('bulk.clearSelection')),
+        ),
+        visible.length === 0
+          ? h('p', { className: 'dsh-asc-bulk-nomatch' }, t('bulk.noMatches'))
+          : h('div', { className: 'dsh-asc-bulk-list', role: 'group', 'aria-label': t('bulk.title') },
+              visible.map(session => h(BulkSessionRow, {
+                key: session.sessionId,
+                session,
+                selected: state.selectedSessionIds.has(session.sessionId),
+                t,
+                onToggle: controller.toggleSession,
+              })),
+            ),
+      )
+    }
+
+    function BulkReviewFooter({ busy, deleteError, sessionCount, selectedCount, t, onCancel, onConfirm }) {
+      let label
+      if (deleteError) {
+        label = sessionCount === 1
+          ? t('bulk.retryOne', { items: selectedCount })
+          : t('bulk.retryMany', { sessions: sessionCount, items: selectedCount })
+      } else {
+        label = sessionCount === 1
+          ? t('bulk.confirmOne', { items: selectedCount })
+          : t('bulk.confirmMany', { sessions: sessionCount, items: selectedCount })
+      }
+      const note = deleteError
+        ? t('bulk.footerRetry')
+        : selectedCount > 0
+          ? t('bulk.footerSelected', { sessions: sessionCount, items: selectedCount })
+          : t('bulk.footerNone', { sessions: sessionCount })
+      return h('footer', { className: 'dsh-asc-footer' },
+        h('p', { className: 'dsh-asc-footer-note' }, note),
+        h('div', { className: 'dsh-asc-actions' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-asc-button',
+            'data-autofocus': 'true',
+            'aria-disabled': busy ? 'true' : undefined,
+            onClick: () => { if (!busy) onCancel() },
+          }, t('dialog.cancel')),
+          h('button', {
+            type: 'button',
+            className: `dsh-asc-button ${deleteError ? 'dsh-asc-button-primary' : 'dsh-asc-button-danger'}`,
+            'aria-disabled': busy ? 'true' : undefined,
+            onClick: () => { if (!busy) void onConfirm() },
+          },
+            busy && h('span', { className: 'dsh-asc-spinner', 'aria-hidden': 'true' }),
+            h('span', null, label),
+          ),
+        ),
       )
     }
 
@@ -2560,9 +3858,270 @@ window.__ModuleLoader__.load({
       }
 
       return h(React.Fragment, null,
-        h('style', { id: 'dsh-asc-styles' }, CSS),
+        h('style', { id: 'dsh-asc-styles' }, CSS + BULK_CSS),
         dialogRoot,
         state.notice !== null && h(NoticeView, { notice: state.notice, t, onDismiss: () => controller.dismissNotice() }),
+      )
+    }
+
+    function ArchivedBulkOverlay({ controller, t }) {
+      const state = useControllerState(controller)
+      const open = state.target !== null
+      const busy = state.phase === 'deleting'
+      const dialogRef = React.useRef(null)
+      const restoreCancelRef = React.useRef(null)
+      const lastFocusEpoch = React.useRef('closed')
+      useDialogLifecycle(dialogRef, open, busy, controller, restoreCancelRef)
+
+      const focusEpoch = !open
+        ? 'closed'
+        : state.phase === 'deleting'
+          ? 'deleting'
+          : state.phase === 'review'
+            ? state.previewInventory === null ? 'preview-error' : state.previewInventory.sessions.length === 0 ? 'preview-empty' : 'review'
+            : state.phase
+
+      React.useEffect(() => {
+        const previousEpoch = lastFocusEpoch.current
+        lastFocusEpoch.current = focusEpoch
+        if (!open || focusEpoch === 'deleting') return
+        if (focusEpoch === 'review' && previousEpoch === 'deleting') return
+        const node = dialogRef.current
+        if (node === null) return
+        const initial = node.querySelector('[data-autofocus="true"]')
+        if (initial instanceof HTMLElement) focusElement(initial, false)
+      }, [focusEpoch, open])
+
+      React.useEffect(() => () => {
+        if (restoreCancelRef.current !== null) {
+          restoreCancelRef.current()
+          restoreCancelRef.current = null
+        }
+      }, [])
+
+      let dialogRoot = null
+      if (open) {
+        const phase = state.phase
+        let title = t('bulk.title')
+        let describedBy = 'dsh-asc-bulk-intro'
+        let body = null
+        let footer = null
+        const cancelOnlyFooter = () => h('footer', { className: 'dsh-asc-footer' },
+          h('div', { className: 'dsh-asc-actions' },
+            h('button', {
+              type: 'button',
+              className: 'dsh-asc-button',
+              'data-autofocus': 'true',
+              onClick: () => controller.cancel(),
+            }, t('dialog.cancel')),
+          ),
+        )
+
+        if (phase === 'loading-list') {
+          describedBy = 'dsh-asc-dialog-status'
+          body = h('div', { className: 'dsh-asc-state' },
+            h('span', { className: 'dsh-asc-spinner dsh-asc-spinner-large', 'aria-hidden': 'true' }),
+            h('p', { id: 'dsh-asc-dialog-status', className: 'dsh-asc-state-title', role: 'status', 'aria-live': 'polite' }, t('bulk.loadingList')),
+          )
+          footer = cancelOnlyFooter()
+        } else if (phase === 'list-error') {
+          title = t('bulk.listErrorTitle')
+          describedBy = 'dsh-asc-dialog-error'
+          body = h('div', { className: 'dsh-asc-state' },
+            h(ErrorAlert, { message: t(bulkErrorKeyFor(state.errorCode || 'ARCHIVE_LIST_FAILED', 'list', state.errorVariant)) }),
+          )
+          footer = h('footer', { className: 'dsh-asc-footer' },
+            h('div', { className: 'dsh-asc-actions' },
+              h('button', { type: 'button', className: 'dsh-asc-button', onClick: () => controller.cancel() }, t('dialog.cancel')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-asc-button dsh-asc-button-primary',
+                'data-autofocus': 'true',
+                onClick: () => controller.retryList(),
+              }, t('loading.retry')),
+            ),
+          )
+        } else if (phase === 'picker') {
+          const selected = state.selectedSessionIds.size
+          body = h(BulkPicker, { state, controller, t })
+          footer = h('footer', { className: 'dsh-asc-footer' },
+            h('p', { className: 'dsh-asc-footer-note' }, t('bulk.pickerNote')),
+            h('div', { className: 'dsh-asc-actions' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-asc-button',
+                'data-autofocus': 'true',
+                onClick: () => controller.cancel(),
+              }, t('dialog.cancel')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-asc-button dsh-asc-button-primary',
+                'aria-disabled': selected === 0 ? 'true' : undefined,
+                onClick: () => { if (state.selectedSessionIds.size > 0) controller.confirmPicker() },
+              }, t(selected === 1 ? 'bulk.reviewOne' : 'bulk.reviewMany', { count: selected })),
+            ),
+          )
+        } else if (phase === 'loading-preview') {
+          const count = state.selectedSessionIds.size
+          describedBy = 'dsh-asc-dialog-status'
+          body = h(React.Fragment, null,
+            h(TargetBanner, { title: t(count === 1 ? 'bulk.targetCountOne' : 'bulk.targetCount', { count }), t }),
+            h('div', { className: 'dsh-asc-state' },
+              h('span', { className: 'dsh-asc-spinner dsh-asc-spinner-large', 'aria-hidden': 'true' }),
+              h('p', { id: 'dsh-asc-dialog-status', className: 'dsh-asc-state-title', role: 'status', 'aria-live': 'polite' }, t('bulk.loadingPreview', { count })),
+            ),
+          )
+          footer = cancelOnlyFooter()
+        } else if (phase === 'review' && state.previewInventory === null) {
+          const count = state.selectedSessionIds.size
+          title = t('bulk.previewErrorTitle')
+          describedBy = 'dsh-asc-dialog-error'
+          body = h(React.Fragment, null,
+            h(TargetBanner, { title: t(count === 1 ? 'bulk.targetCountOne' : 'bulk.targetCount', { count }), t }),
+            h('div', { className: 'dsh-asc-state' },
+              h(ErrorAlert, { message: t(bulkErrorKeyFor(state.errorCode || 'INVENTORY_FAILED', 'preview', state.errorVariant)) }),
+            ),
+          )
+          footer = h('footer', { className: 'dsh-asc-footer' },
+            h('div', { className: 'dsh-asc-actions' },
+              h('button', { type: 'button', className: 'dsh-asc-button', onClick: () => controller.cancel() }, t('dialog.cancel')),
+              h('button', { type: 'button', className: 'dsh-asc-button', onClick: () => controller.backToPicker() }, t('bulk.back')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-asc-button dsh-asc-button-primary',
+                'data-autofocus': 'true',
+                onClick: () => controller.retryPreview(),
+              }, t('bulk.retryPreview')),
+            ),
+          )
+        } else {
+          const inventory = state.previewInventory
+          const sessionCount = inventory.sessions.length
+          const skipped = summarizeSkipped(inventory.skippedSessions)
+          if (sessionCount === 0) {
+            title = t('bulk.emptyPreviewTitle')
+            describedBy = 'dsh-asc-bulk-empty-desc'
+            body = h(React.Fragment, null,
+              skipped.total > 0 && h('div', { className: 'dsh-asc-bulk-warning', role: 'note' },
+                h('p', { className: 'dsh-asc-bulk-warning-title' }, t(skipped.total === 1 ? 'bulk.skippedOne' : 'bulk.skippedMany', { count: skipped.total })),
+              ),
+              h('div', { className: 'dsh-asc-empty' },
+                h('span', { className: 'dsh-asc-empty-icon', 'aria-hidden': 'true' }, h(SuccessIcon)),
+                h('h3', { className: 'dsh-asc-empty-title' }, t('bulk.emptyPreviewTitle')),
+                h('p', { id: 'dsh-asc-bulk-empty-desc', className: 'dsh-asc-empty-body' }, t('bulk.emptyPreviewBody')),
+              ),
+            )
+            footer = h('footer', { className: 'dsh-asc-footer' },
+              h('div', { className: 'dsh-asc-actions' },
+                h('button', { type: 'button', className: 'dsh-asc-button', onClick: () => controller.cancel() }, t('dialog.cancel')),
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-asc-button dsh-asc-button-primary',
+                  'data-autofocus': 'true',
+                  onClick: () => controller.backToPicker(),
+                }, t('bulk.back')),
+              ),
+            )
+          } else {
+            title = t(sessionCount === 1 ? 'bulk.reviewTitleOne' : 'bulk.reviewTitle', { count: sessionCount })
+            describedBy = 'dsh-asc-dialog-warning'
+            const hasRestore = inventory.groups.some(group => group.id === 'modified' || group.kind === 'restore' || group.items.some(item => item.action === 'restore'))
+            const deleteError = state.errorScope === 'delete' && state.errorCode !== null
+            const selectedCount = sanitizedSelection(inventory, state.selectedIds).length
+            const skippedCodes = skipped.codes.map(([code, count]) => `${code === 'UNKNOWN' ? t('notice.unknownCode') : code} × ${count}`)
+            if (skipped.omitted > 0) skippedCodes.push(`+${skipped.omitted}`)
+            body = h(React.Fragment, null,
+              h(BulkTargetBanner, { sessions: inventory.sessions, t }),
+              skipped.total > 0 && h('div', { className: 'dsh-asc-bulk-warning', role: 'note' },
+                h('p', { className: 'dsh-asc-bulk-warning-title' }, t(skipped.total === 1 ? 'bulk.skippedOne' : 'bulk.skippedMany', { count: skipped.total })),
+                skippedCodes.length > 0 && h('p', { className: 'dsh-asc-bulk-warning-codes' }, `${t('notice.notRemoved')} — ${skippedCodes.join(', ')}`),
+              ),
+              h('div', { className: 'dsh-asc-danger', role: 'note' },
+                h('h3', { className: 'dsh-asc-danger-title' }, t('warning.title')),
+                h('p', { id: 'dsh-asc-dialog-warning', className: 'dsh-asc-danger-text' }, t('warning.body')),
+              ),
+              h(BulkAlwaysDeletedCard, { t }),
+              h('section', { className: 'dsh-asc-optional', 'aria-labelledby': 'dsh-asc-optional-title' },
+                h('div', { className: 'dsh-asc-optional-head' },
+                  h('h3', { id: 'dsh-asc-optional-title', className: 'dsh-asc-optional-title' }, t('optional.title')),
+                  h('p', { id: 'dsh-asc-dialog-optional', className: 'dsh-asc-optional-desc' }, t('bulk.optionalDescription')),
+                ),
+                hasRestore && h('p', { className: 'dsh-asc-optional-note' }, t('optional.restoreNote')),
+                inventory.warnings.length > 0 && h('p', { className: 'dsh-asc-optional-note dsh-asc-optional-note-warn', role: 'note' }, t('optional.inventoryWarnings')),
+                busy && h('div', { className: 'dsh-asc-work-status', role: 'status', 'aria-live': 'polite' },
+                  h('span', { className: 'dsh-asc-spinner', 'aria-hidden': 'true' }),
+                  h('span', null, t('bulk.deleting', { count: sessionCount })),
+                ),
+                deleteError && h(ErrorAlert, { message: t(bulkErrorKeyFor(state.errorCode, 'delete', state.errorVariant)) }),
+                inventory.groups.length === 0
+                  ? h('div', { className: 'dsh-asc-empty' },
+                      h('span', { className: 'dsh-asc-empty-icon', 'aria-hidden': 'true' }, h(SuccessIcon)),
+                      h('h3', { className: 'dsh-asc-empty-title' }, t('empty.title')),
+                      h('p', { className: 'dsh-asc-empty-body' }, t('bulk.emptyArtifactsBody')),
+                    )
+                  : h(React.Fragment, null,
+                      h(SelectionBar, {
+                        inventory,
+                        selectedIds: state.selectedIds,
+                        busy,
+                        t,
+                        onToggleAll: () => controller.toggleAll(),
+                        onClear: () => controller.clearSelection(),
+                      }),
+                      h('div', { className: 'dsh-asc-groups' },
+                        inventory.groups.map((group, index) => h(GroupCard, {
+                          key: `${group.id}-${index}`,
+                          group,
+                          index,
+                          selectedIds: state.selectedIds,
+                          busy,
+                          t,
+                          onToggleGroup: id => controller.toggleGroup(id),
+                          onToggleItem: (id, checked) => controller.toggleItem(id, checked),
+                        })),
+                      ),
+                    ),
+              ),
+            )
+            footer = h(BulkReviewFooter, {
+              busy,
+              deleteError,
+              sessionCount,
+              selectedCount,
+              t,
+              onCancel: () => controller.cancel(),
+              onConfirm: () => controller.confirmDelete(),
+            })
+          }
+        }
+
+        dialogRoot = h('div', { className: 'dsh-asc-root', role: 'presentation' },
+          h('div', {
+            className: 'dsh-asc-mask',
+            'aria-hidden': 'true',
+            onClick: () => { if (!busy) controller.cancel() },
+          }),
+          h('div', {
+            ref: dialogRef,
+            className: 'dsh-asc-dialog dsh-asc-bulk-dialog',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-labelledby': 'dsh-asc-dialog-title',
+            'aria-describedby': describedBy,
+            'aria-busy': busy || phase === 'loading-list' || phase === 'loading-preview' ? 'true' : undefined,
+            tabIndex: -1,
+            onMouseDown: event => { event.stopPropagation() },
+          },
+            h(DialogHeader, { title, busy, onClose: () => controller.cancel(), t }),
+            h('div', { className: 'dsh-asc-scroll' }, body),
+            footer,
+          ),
+        )
+      }
+
+      return h(React.Fragment, null,
+        dialogRoot,
+        state.notice !== null && h(BulkNoticeView, { notice: state.notice, t, onDismiss: () => controller.dismissNotice() }),
       )
     }
 
@@ -2572,9 +4131,13 @@ window.__ModuleLoader__.load({
         const controller = createController(async () => {
           await ctx.sessions.refresh()
         })
+        const bulkController = createBulkController(async () => {
+          await ctx.sessions.refresh()
+        })
 
         ctx.effect(() => ctx.locale.register(NS, dictionaries), 'archived-session-cleaner.locales')
         ctx.effect(() => () => { controller.dispose() }, 'archived-session-cleaner.controller')
+        ctx.effect(() => () => { bulkController.dispose() }, 'archived-session-cleaner.bulk-controller')
 
         function ArchivedSessionDeleteMenuItem({ sessionId, displayTitle, useWorkspaces, useMenuOpenState, t }) {
           const archived = useWorkspaces(snapshot => snapshot.archivedSessionIds.includes(sessionId))
@@ -2605,8 +4168,36 @@ window.__ModuleLoader__.load({
           )
         }
 
+        function ArchivedSessionBulkMenuItem({ sessionId, useWorkspaces, useMenuOpenState, t }) {
+          const archived = useWorkspaces(snapshot => snapshot.archivedSessionIds.includes(sessionId))
+          const [, setOpen] = useMenuOpenState()
+          if (!archived) return null
+          return h('button', {
+            type: 'button',
+            role: 'menuitem',
+            className: 'dsh-asc-menu-item',
+            onClick: (event) => {
+              const invoker = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+              const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+              const row = invoker !== null ? invoker.closest('[role="treeitem"]') : null
+              const activeRow = active !== null && typeof active.closest === 'function' ? active.closest('[role="treeitem"]') : null
+              const returnFocus = row || activeRow || active || invoker
+              event.preventDefault()
+              event.stopPropagation()
+              setOpen(false)
+              setTimeout(() => { bulkController.open({ returnFocus }) }, 0)
+            },
+          },
+            h(BulkTrashIcon, { className: 'dsh-asc-menu-icon' }),
+            h('span', { className: 'dsh-asc-menu-label' }, t('menu.bulkDelete')),
+          )
+        }
+
         function Overlay(props) {
-          return h(ArchivedSessionOverlay, { controller, t: props.t })
+          return h(React.Fragment, null,
+            h(ArchivedSessionOverlay, { controller, t: props.t }),
+            h(ArchivedBulkOverlay, { controller: bulkController, t: props.t }),
+          )
         }
 
         ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
@@ -2615,6 +4206,13 @@ window.__ModuleLoader__.load({
           order: 550,
           locale: NS,
         }, ArchivedSessionDeleteMenuItem))
+
+        ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
+          name: 'sidebar.workspaces.session.menu.item',
+          id: 'archived-session-bulk-delete',
+          order: 560,
+          locale: NS,
+        }, ArchivedSessionBulkMenuItem))
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',

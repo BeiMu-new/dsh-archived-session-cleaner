@@ -27,6 +27,9 @@ export const inject = ['webServer', 'workspaceRegistry', 'sessionPersistence', '
 /** Exact same-origin endpoint called by the Client half. */
 export const DELETE_ROUTE = '/archived-session-cleaner/delete'
 export const INVENTORY_ROUTE = '/archived-session-cleaner/inventory'
+export const ARCHIVED_ROUTE = '/archived-session-cleaner/archived'
+export const BULK_INVENTORY_ROUTE = '/archived-session-cleaner/bulk-inventory'
+export const BULK_DELETE_ROUTE = '/archived-session-cleaner/delete-bulk'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 const MAX_SESSION_ID_LENGTH = 512
@@ -250,6 +253,32 @@ class ArchivedSessionDeletion {
     const task = this.run(sessionId, selectedIds).finally(() => { this.inflight.delete(sessionId) })
     this.inflight.set(sessionId, task)
     return task
+  }
+
+  /** Sequential aggregate operation: one session's failure never rolls back or skips another. */
+  async deleteMany(sessionIds, selections) {
+    const ids = [...new Set((Array.isArray(sessionIds) ? sessionIds : []).filter(id => typeof id === 'string' && id.length > 0 && id.length <= 512))]
+    if (ids.length === 0) throw new DeleteError(400, 'INVALID_SELECTION', 'Select at least one archived session.')
+    if (ids.length > 500) throw new DeleteError(400, 'TOO_MANY_SESSIONS', 'A bulk operation may include at most 500 sessions.')
+    const results = []
+    const summary = { total: ids.length, succeeded: 0, alreadyDeleted: 0, failed: 0, sessionsWithWarnings: 0, pendingRestart: 0 }
+    for (const sessionId of ids) {
+      try {
+        const selected = selections !== null && typeof selections === 'object' && Object.hasOwn(selections, sessionId) && Array.isArray(selections[sessionId]) ? selections[sessionId].slice(0, 20000) : []
+        const result = await this.delete(sessionId, selected)
+        results.push({ ok: true, ...result })
+        if (result.alreadyDeleted === true) { summary.succeeded += 1; summary.alreadyDeleted += 1 } else { summary.succeeded += 1 }
+        if ((result.skipped?.length ?? 0) > 0 || (result.warnings?.length ?? 0) > 0) summary.sessionsWithWarnings += 1
+        if (result.pendingRestart === true) summary.pendingRestart += 1
+      } catch (error) {
+        summary.failed += 1
+        const code = error instanceof DeleteError || error instanceof InventoryError ? error.code : 'INTERNAL_ERROR'
+        const message = error instanceof Error ? error.message : String(error)
+        if (!(error instanceof DeleteError) && !(error instanceof InventoryError)) this.ctx.logger.error(`archived-session-cleaner: bulk deletion failed for "${sessionId}": ${errorText(error)}`)
+        results.push({ sessionId, ok: false, error: { code, message } })
+      }
+    }
+    return { results, summary }
   }
 
   async prepare(sessionId, allowUnarchived, knownSnapshot) {
@@ -553,6 +582,7 @@ export function apply(ctx) {
   ctx.effect(() => () => {
     artifactTracker.dispose()
     deletion.dispose()
+    void hostPromise.then(host => host.close()).catch(() => {})
   }, 'archived-session-cleaner.handles')
   void deletion.resumePendingSelfRemoval()
   void deletion.reconcileMissingArchives()
@@ -612,4 +642,63 @@ export function apply(ctx) {
       }
     },
   }), 'archived-session-cleaner.route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: ARCHIVED_ROUTE,
+    auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 16 * 1024)
+        const host = await hostPromise
+        const listed = await host.listArchived(typeof body.locale === 'string' && /^zh/i.test(body.locale) ? 'zh' : 'en')
+        sendJson(response, 200, { ok: true, ...listed })
+      } catch (error) {
+        if (error instanceof DeleteError || error instanceof InventoryError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: could not list archives: ${errorText(error)}`)
+        fail(response, 500, 'ARCHIVE_LIST_FAILED', 'Could not list archived sessions. Try again.')
+      }
+    },
+  }), 'archived-session-cleaner.archived-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: BULK_INVENTORY_ROUTE,
+    auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request)
+        if (!Array.isArray(body.sessionIds)) throw new InventoryError(400, 'INVALID_SELECTION', 'sessionIds must be an array of archived session identifiers.')
+        const host = await hostPromise
+        const inventory = await host.buildBulk(body.sessionIds, typeof body.locale === 'string' && /^zh/i.test(body.locale) ? 'zh' : 'en')
+        sendJson(response, 200, { ok: true, inventory })
+      } catch (error) {
+        if (error instanceof DeleteError || error instanceof InventoryError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: bulk inventory failed: ${errorText(error)}`)
+        fail(response, 500, 'INVENTORY_FAILED', 'Could not prepare the bulk review list. Try again.')
+      }
+    },
+  }), 'archived-session-cleaner.bulk-inventory-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: BULK_DELETE_ROUTE,
+    auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 64 * 1024 * 1024)
+        if (!Array.isArray(body.sessionIds)) throw new DeleteError(400, 'INVALID_SELECTION', 'sessionIds must be an array of archived session identifiers.')
+        if (body.selections !== undefined && (body.selections === null || typeof body.selections !== 'object' || Array.isArray(body.selections))) throw new DeleteError(400, 'INVALID_SELECTION', 'selections must map session identifiers to selected item IDs.')
+        const result = await deletion.deleteMany(body.sessionIds, body.selections ?? {})
+        sendJson(response, 200, { ok: true, ...result })
+      } catch (error) {
+        if (error instanceof DeleteError || error instanceof InventoryError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: bulk deletion route failed: ${errorText(error)}`)
+        fail(response, 500, 'INTERNAL_ERROR', 'Could not finish the bulk deletion request. Try again.')
+      }
+    },
+  }), 'archived-session-cleaner.bulk-delete-route')
 }
