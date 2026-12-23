@@ -9,6 +9,12 @@ window.__ModuleLoader__.load({
     const ARCHIVED_ROUTE = '/archived-session-cleaner/archived'
     const BULK_INVENTORY_ROUTE = '/archived-session-cleaner/bulk-inventory'
     const BULK_DELETE_ROUTE = '/archived-session-cleaner/delete-bulk'
+    const JOBS_START_ROUTE = '/archived-session-cleaner/jobs-start'
+    const JOBS_STATUS_ROUTE = '/archived-session-cleaner/jobs-status'
+    const JOBS_LIST_ROUTE = '/archived-session-cleaner/jobs-list'
+    const INDEX_STATUS_ROUTE = '/archived-session-cleaner/index-status'
+    const INDEX_CONTROL_ROUTE = '/archived-session-cleaner/index-control'
+    const SETTINGS_ROUTE = '/archived-session-cleaner/settings'
     const INVENTORY_TIMEOUT_MS = 90000
     const DELETE_TIMEOUT_MS = 180000
     const ARCHIVE_LIST_TIMEOUT_MS = 60000
@@ -117,6 +123,57 @@ window.__ModuleLoader__.load({
 
         'bulk.title': 'Clean up archived sessions in bulk',
         'bulk.description': 'Only archived conversations are listed. Nothing is removed until you confirm the review, and plugins are never selected automatically.',
+        'bulk.scopedDescription': 'Only archived conversations belonging to this workspace are listed. The Host rechecks the same workspace boundary when reviewing and deleting.',
+        'bulk.scopeLabel': 'Workspace scope: {workspace}',
+        'bulk.ageLabel': 'Last activity',
+        'bulk.ageAll': 'Any time',
+        'bulk.age7': 'Last 7 days',
+        'bulk.age30': 'Last 30 days',
+        'bulk.age90': 'Last 90 days',
+        'bulk.flagLabel': 'Recorded signals',
+        'bulk.flagAll': 'All archived sessions',
+        'bulk.flagTracked': 'With tracked artifacts',
+        'bulk.flagWarnings': 'With review flags',
+        'bulk.rangeFrom': 'From #',
+        'bulk.rangeTo': 'To #',
+        'bulk.selectRange': 'Select displayed range',
+        'bulk.dateUnknown': 'date unavailable',
+        'bulk.trackedTag': 'tracked artifacts',
+        'bulk.warningTag': 'review flags',
+        'bulk.indexTitle': 'Attachment sharing index',
+        'bulk.indexIdle': 'Ready · {completed} logs checked',
+        'bulk.indexScanning': 'Checking {current} of {total} logs · {percent}%',
+        'bulk.indexPaused': 'Paused · {completed} complete, {pending} remaining',
+        'bulk.indexIncomplete': '{count} logs have incomplete trailing frames and stay protected',
+        'bulk.pauseIndex': 'Pause indexing',
+        'bulk.resumeIndex': 'Resume indexing',
+        'bulk.settingsTitle': 'Snapshot and indexing settings',
+        'bulk.snapshotsEnabled': 'Keep optional pre-change snapshots for restore',
+        'bulk.secureStorage': 'Encrypt new snapshots with a key held by DSH Credentials',
+        'bulk.secureUnavailable': 'The DSH credentials service is not available in this profile.',
+        'bulk.maxFile': 'Maximum size per snapshot (MiB)',
+        'bulk.maxSession': 'Maximum snapshot bytes per session (MiB)',
+        'bulk.expiryDays': 'Expire abandoned snapshots after (days)',
+        'bulk.excludePatterns': 'Excluded sensitive paths or filename patterns (one per line)',
+        'bulk.saveSettings': 'Save snapshot settings',
+        'bulk.savingSettings': 'Saving snapshot settings…',
+        'bulk.settingsSaved': 'Snapshot settings saved.',
+        'bulk.settingsFailed': 'Could not save snapshot settings.',
+        'bulk.jobTitle': 'Bulk cleanup job',
+        'bulk.jobWorkspace': 'Workspace: {workspace}',
+        'bulk.jobOverall': 'Job status: {status}',
+        'bulk.jobCounts': '{completed} completed · {processing} processing · {queued} queued · {failed} failed',
+        'bulk.jobHide': 'Continue in background',
+        'bulk.jobUnconfirmed': 'Progress could not be refreshed. The durable job keeps running; retrying…',
+        'bulk.jobQueued': 'Queued',
+        'bulk.jobProcessing': 'Processing',
+        'bulk.jobCompleted': 'Completed',
+        'bulk.jobFailed': 'Failed',
+        'bulk.jobRunning': 'Running',
+        'bulk.jobCompletedWithWarnings': 'Completed with warnings',
+        'bulk.jobSelected': 'selected actions: {count}',
+        'bulk.jobPendingIndex': 'The attachment index is still preparing; shared attachments are kept until verification finishes.',
+        'bulk.jobPendingReconciliation': '{count} session(s) have derived-index reconciliation pending.',
         'bulk.searchLabel': 'Search archived sessions',
         'bulk.searchPlaceholder': 'Search by title, workspace, or session ID suffix…',
         'bulk.clearSearch': 'Clear search',
@@ -176,6 +233,9 @@ window.__ModuleLoader__.load({
         'error.tooManySessions': 'You can clean up at most 500 archived sessions at once. Go back and select fewer.',
         'error.invalidSelection': 'Select at least one archived session, then try again.',
         'error.bulkDeleteGeneric': 'Couldn’t complete the bulk cleanup. Try again.',
+        'error.workspaceRequired': 'Open batch cleanup from an archived conversation inside a workspace.',
+        'error.workspaceScope': 'The workspace changed or a selected session is no longer archived in it. Nothing outside the workspace is accepted; reopen the list.',
+        'error.jobStartFailed': 'Could not save the durable cleanup job. Refresh the job list or try again.',
       },
       zh: {
         'menu.delete': '删除已归档会话…',
@@ -276,6 +336,57 @@ window.__ModuleLoader__.load({
 
         'bulk.title': '批量清理已归档会话',
         'bulk.description': '仅列出已归档的会话。在最终确认前不会移除任何内容；插件绝不会自动选中。',
+        'bulk.scopedDescription': '仅列出属于此工作区的已归档会话。Host 在复核和删除时还会再次核验相同的工作区边界。',
+        'bulk.scopeLabel': '工作区范围：{workspace}',
+        'bulk.ageLabel': '最近活动',
+        'bulk.ageAll': '不限时间',
+        'bulk.age7': '最近 7 天',
+        'bulk.age30': '最近 30 天',
+        'bulk.age90': '最近 90 天',
+        'bulk.flagLabel': '已记录信号',
+        'bulk.flagAll': '所有已归档会话',
+        'bulk.flagTracked': '有已跟踪的产物',
+        'bulk.flagWarnings': '有需要复核的标记',
+        'bulk.rangeFrom': '起始序号 #',
+        'bulk.rangeTo': '结束序号 #',
+        'bulk.selectRange': '选择当前显示范围',
+        'bulk.dateUnknown': '日期不可用',
+        'bulk.trackedTag': '已跟踪产物',
+        'bulk.warningTag': '待复核标记',
+        'bulk.indexTitle': '附件共享索引',
+        'bulk.indexIdle': '就绪 · 已检查 {completed} 份日志',
+        'bulk.indexScanning': '正在检查第 {current} / {total} 份日志 · {percent}%',
+        'bulk.indexPaused': '已暂停 · 已完成 {completed}，剩余 {pending}',
+        'bulk.indexIncomplete': '{count} 份日志的末尾压缩帧尚不完整，相关附件继续受保护',
+        'bulk.pauseIndex': '暂停索引',
+        'bulk.resumeIndex': '继续索引',
+        'bulk.settingsTitle': '快照与索引设置',
+        'bulk.snapshotsEnabled': '保留修改前的可选快照用于恢复',
+        'bulk.secureStorage': '使用 DSH Credentials 托管的密钥加密新快照',
+        'bulk.secureUnavailable': '当前配置无法使用 DSH 凭据服务。',
+        'bulk.maxFile': '单个快照大小上限（MiB）',
+        'bulk.maxSession': '每个会话的快照总上限（MiB）',
+        'bulk.expiryDays': '闲置快照过期天数',
+        'bulk.excludePatterns': '排除的敏感路径或文件名模式（每行一个）',
+        'bulk.saveSettings': '保存快照设置',
+        'bulk.savingSettings': '正在保存快照设置…',
+        'bulk.settingsSaved': '快照设置已保存。',
+        'bulk.settingsFailed': '无法保存快照设置。',
+        'bulk.jobTitle': '批量清理任务',
+        'bulk.jobWorkspace': '工作区：{workspace}',
+        'bulk.jobOverall': '任务状态：{status}',
+        'bulk.jobCounts': '已完成 {completed} · 处理中 {processing} · 排队 {queued} · 失败 {failed}',
+        'bulk.jobHide': '转到后台继续',
+        'bulk.jobUnconfirmed': '暂时无法刷新进度。持久任务仍在运行，正在重试…',
+        'bulk.jobQueued': '排队中',
+        'bulk.jobProcessing': '处理中',
+        'bulk.jobCompleted': '已完成',
+        'bulk.jobFailed': '失败',
+        'bulk.jobRunning': '运行中',
+        'bulk.jobCompletedWithWarnings': '完成但有警告',
+        'bulk.jobSelected': '已选操作：{count} 项',
+        'bulk.jobPendingIndex': '附件索引仍在准备，验证完成前共享附件会被保留。',
+        'bulk.jobPendingReconciliation': '{count} 个会话的派生索引仍待核对。',
         'bulk.searchLabel': '搜索已归档会话',
         'bulk.searchPlaceholder': '按标题、工作区或会话 ID 后缀搜索…',
         'bulk.clearSearch': '清除搜索',
@@ -335,6 +446,9 @@ window.__ModuleLoader__.load({
         'error.tooManySessions': '一次最多可清理 500 个已归档会话。请返回并减少选择。',
         'error.invalidSelection': '请至少选择一个已归档会话，然后重试。',
         'error.bulkDeleteGeneric': '无法完成批量清理。请重试。',
+        'error.workspaceRequired': '请从某个工作区中的已归档会话打开批量清理。',
+        'error.workspaceScope': '工作区已变化，或所选会话已不再归档于其中。Host 不会接受此工作区之外的会话；请重新打开列表。',
+        'error.jobStartFailed': '无法保存持久清理任务。请刷新任务列表或重试。',
       },
     }
 
@@ -1537,6 +1651,36 @@ window.__ModuleLoader__.load({
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
 }
+.dsh-asc-v13-panel {
+  margin: 0 0 10px; padding: 9px 11px; border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px; font-size: 12px; line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 24%, transparent);
+}
+.dsh-asc-v13-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; margin: 0 0 8px; }
+.dsh-asc-v13-row label { display: inline-flex; flex-direction: column; gap: 3px; font-size: 11px; }
+.dsh-asc-v13-row select, .dsh-asc-v13-row input[type="number"], .dsh-asc-v13-settings input[type="number"], .dsh-asc-v13-settings textarea {
+  box-sizing: border-box; min-height: 30px; padding: 4px 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px;
+  background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit;
+}
+.dsh-asc-v13-row input[type="number"] { width: 68px; }
+.dsh-asc-v13-settings { margin: 0 0 10px; }
+.dsh-asc-v13-settings summary { cursor: pointer; min-height: 30px; padding: 5px 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsh-asc-v13-settings .dsh-asc-v13-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 8px 0; }
+.dsh-asc-v13-settings label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dsh-asc-v13-settings label.dsh-asc-v13-wide { grid-column: 1 / -1; }
+.dsh-asc-v13-settings textarea { min-height: 72px; resize: vertical; width: 100%; }
+.dsh-asc-v13-settings input[type="checkbox"] { accent-color: var(--dsw-alias-brand-primary); }
+.dsh-asc-v13-progress { height: 5px; margin: 5px 0 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--dsw-alias-label-secondary) 20%, transparent); }
+.dsh-asc-v13-progress > span { display: block; height: 100%; background: var(--dsw-alias-brand-primary); transition: width 180ms linear; }
+.dsh-asc-v13-job-list { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; overflow: hidden; }
+.dsh-asc-v13-job-list li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 11px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dsh-asc-v13-job-list li + li { border-top: 1px solid var(--dsw-alias-border-l1); }
+.dsh-asc-v13-job-list strong { color: var(--dsw-alias-label-primary); font-weight: 600; }
+.dsh-asc-v13-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 5px; }
+.dsh-asc-v13-tags span { padding: 1px 5px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 5px; font-size: 10px; }
+.dsh-asc-v13-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dsh-asc-v13-small { padding: 4px 9px !important; min-height: 28px !important; font-size: 12px !important; }
 .dsh-asc-bulk-warning-codes {
   margin: 3px 0 0;
   font-size: 12px;
@@ -1723,6 +1867,9 @@ window.__ModuleLoader__.load({
             originalId: typeof sourceItem.originalId === 'string' ? sourceItem.originalId : '',
             sessionId: typeof sourceItem.sessionId === 'string' ? sourceItem.sessionId : '',
             sessionTitle: typeof sourceItem.sessionTitle === 'string' ? sourceItem.sessionTitle : '',
+            shared: sourceItem.shared === true,
+            sessionCount: typeof sourceItem.sessionCount === 'number' && Number.isFinite(sourceItem.sessionCount) ? sourceItem.sessionCount : 1,
+            owners: Array.isArray(sourceItem.owners) ? sourceItem.owners.filter(owner => owner !== null && typeof owner === 'object' && typeof owner.sessionId === 'string' && typeof owner.originalId === 'string' && owner.originalId.length > 0).map(owner => ({ sessionId: owner.sessionId, originalId: owner.originalId })) : [],
           })
         }
         if (items.length === 0) continue
@@ -1846,12 +1993,15 @@ window.__ModuleLoader__.load({
           title: typeof item.title === 'string' ? item.title : '',
           workspace: typeof item.workspace === 'string' ? item.workspace : '',
           updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : 0,
+          hasTracked: item.hasTracked === true,
+          hasWarnings: item.hasWarnings === true,
           order: typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : sessions.length,
         })
       }
       return {
         total: typeof raw.total === 'number' && Number.isFinite(raw.total) && raw.total >= 0 ? raw.total : sessions.length,
         sessions,
+        workspace: raw.workspace !== null && typeof raw.workspace === 'object' ? { id: typeof raw.workspace.id === 'string' ? raw.workspace.id : '', title: typeof raw.workspace.title === 'string' ? raw.workspace.title : '' } : null,
       }
     }
 
@@ -1876,18 +2026,21 @@ window.__ModuleLoader__.load({
       }
       const groups = []
       for (const group of base.groups) {
-        const items = group.items.filter(item => listed.has(item.sessionId) && item.originalId.length > 0)
+        const items = group.items.filter(item => listed.has(item.sessionId) && (item.originalId.length > 0 || item.owners.length > 0))
         if (items.length > 0) groups.push({ ...group, items })
       }
-      return { ...base, bulk: true, sessions, skippedSessions, groups }
+      return { ...base, bulk: true, workspaceId: typeof raw.workspaceId === 'string' ? raw.workspaceId : '', workspaceTitle: typeof raw.workspaceTitle === 'string' ? raw.workspaceTitle : '', sessions, skippedSessions, groups }
     }
 
     function shortSessionId(sessionId) {
       return sessionId.length > 8 ? `…${sessionId.slice(-8)}` : sessionId
     }
 
-    function matchesArchivedSession(session, query) {
+    function matchesArchivedSession(session, query, filters = {}) {
       const terms = typeof query === 'string' ? query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean) : []
+      if (filters.ageDays > 0 && !(session.updatedAt >= Date.now() - filters.ageDays * 86400000)) return false
+      if (filters.flag === 'tracked' && !session.hasTracked) return false
+      if (filters.flag === 'warnings' && !session.hasWarnings) return false
       if (terms.length === 0) return true
       const title = session.title.toLocaleLowerCase()
       const workspace = session.workspace.toLocaleLowerCase()
@@ -1898,8 +2051,8 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function filterArchivedSessions(sessions, query) {
-      return sessions.filter(session => matchesArchivedSession(session, query))
+    function filterArchivedSessions(sessions, query, filters = {}) {
+      return sessions.filter(session => matchesArchivedSession(session, query, filters))
     }
 
     function bulkErrorKeyFor(code, scope, variant) {
@@ -1912,6 +2065,9 @@ window.__ModuleLoader__.load({
       if (code === 'ARCHIVE_LIST_FAILED') return 'error.archiveListFailed'
       if (code === 'TOO_MANY_SESSIONS') return 'error.tooManySessions'
       if (code === 'INVALID_SELECTION') return 'error.invalidSelection'
+      if (code === 'WORKSPACE_REQUIRED') return 'error.workspaceRequired'
+      if (code === 'WORKSPACE_SCOPE' || code === 'WORKSPACE_NOT_FOUND') return 'error.workspaceScope'
+      if (code === 'JOB_START_FAILED' || code === 'NO_REVIEWABLE_SESSIONS') return 'error.jobStartFailed'
       if (code === 'INVENTORY_FAILED') return scope === 'preview' ? 'error.bulkInventoryFailed' : 'error.inventoryFailed'
       if (code === 'GENERIC') {
         if (scope === 'delete') return 'error.bulkDeleteGeneric'
@@ -1982,9 +2138,12 @@ window.__ModuleLoader__.load({
       for (const group of inventory.groups) {
         for (const item of group.items) {
           if (!isSelectable(item, group) || !selectedIds.has(item.id)) continue
-          if (!targets.has(item.sessionId) || item.originalId.length === 0) continue
-          if (!Object.hasOwn(selections, item.sessionId)) selections[item.sessionId] = []
-          if (!selections[item.sessionId].includes(item.originalId)) selections[item.sessionId].push(item.originalId)
+          const owners = item.owners.length > 0 ? item.owners : [{ sessionId: item.sessionId, originalId: item.originalId }]
+          for (const owner of owners) {
+            if (!targets.has(owner.sessionId) || owner.originalId.length === 0) continue
+            if (!Object.hasOwn(selections, owner.sessionId)) selections[owner.sessionId] = []
+            if (!selections[owner.sessionId].includes(owner.originalId)) selections[owner.sessionId].push(owner.originalId)
+          }
         }
       }
       return { sessionIds, selections }
@@ -2393,9 +2552,19 @@ window.__ModuleLoader__.load({
         sessions: [],
         total: 0,
         query: '',
+        ageDays: 0,
+        flag: 'all',
         selectedSessionIds: new Set(),
         previewInventory: null,
         selectedIds: new Set(),
+        job: null,
+        jobHistory: [],
+        jobError: false,
+        indexStatus: null,
+        settings: null,
+        secureStorageAvailable: false,
+        settingsBusy: false,
+        settingsMessage: null,
         errorCode: null,
         errorDetail: '',
         errorScope: null,
@@ -2408,6 +2577,8 @@ window.__ModuleLoader__.load({
       let disposed = false
       let noticeSequence = 0
       let noticeTimer
+      let indexTimer
+      let jobTimer
       const listeners = new Set()
 
       const publish = (patch) => {
@@ -2433,6 +2604,11 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const clearPolling = () => {
+        if (indexTimer !== undefined) { clearTimeout(indexTimer); indexTimer = undefined }
+        if (jobTimer !== undefined) { clearTimeout(jobTimer); jobTimer = undefined }
+      }
+
       const isCurrent = (token) => !disposed && token === generation
 
       const logFailure = (label, code, detail, extra) => {
@@ -2442,6 +2618,7 @@ window.__ModuleLoader__.load({
 
       const showNotice = (notice) => {
         clearNoticeTimer()
+        clearPolling()
         noticeSequence += 1
         const stored = { ...notice, id: noticeSequence }
         publish({
@@ -2450,9 +2627,15 @@ window.__ModuleLoader__.load({
           sessions: [],
           total: 0,
           query: '',
+          ageDays: 0,
+          flag: 'all',
           selectedSessionIds: new Set(),
           previewInventory: null,
           selectedIds: new Set(),
+          job: null,
+          jobError: false,
+          settingsBusy: false,
+          settingsMessage: null,
           errorCode: null,
           errorDetail: '',
           errorScope: null,
@@ -2481,6 +2664,81 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const postAux = async (route, body, timeout = 30000) => {
+        const abort = new AbortController()
+        const timer = setTimeout(() => abort.abort(), timeout)
+        try {
+          const response = await fetch(route, { method: 'POST', credentials: 'same-origin', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body), signal: abort.signal })
+          let payload = null
+          try { payload = await response.json() } catch { payload = null }
+          if (!response.ok || payload === null || typeof payload !== 'object' || payload.ok !== true) throw new Error(payload?.error?.code || `HTTP ${response.status}`)
+          return payload
+        } finally { clearTimeout(timer) }
+      }
+
+      const terminalJob = job => ['completed', 'completed_with_warnings', 'failed'].includes(job?.status)
+
+      const summarizeJob = job => summarizeBulkResults({
+        results: job.targets.map(target => target.status === 'completed' ? { ok: true, ...(target.result || {}) } : { ok: false, error: target.error || { code: 'JOB_INCOMPLETE' } }),
+        summary: job.summary || {},
+      })
+
+      const finishJob = async (token, job) => {
+        const summary = summarizeJob(job)
+        const refresh = await refreshSerially(token, 2)
+        if (refresh.stale || !isCurrent(token)) return
+        const warning = summary.failed > 0 || summary.sessionsWithWarnings > 0 || summary.skipped.total > 0 || refresh.failed || job.summary?.pendingReconciliation > 0
+        showNotice({ bulk: true, kind: warning ? 'warning' : 'success', ...summary, pendingReconciliation: job.summary?.pendingReconciliation || 0, refreshFailed: refresh.failed })
+      }
+
+      const pollJob = async (token, jobId) => {
+        if (!isCurrent(token) || state.target === null || state.job === null) return
+        try {
+          const payload = await postAux(JOBS_STATUS_ROUTE, { jobId }, 30000)
+          if (!isCurrent(token)) return
+          publish({ job: payload.job, jobError: false })
+          if (terminalJob(payload.job)) { await finishJob(token, payload.job); return }
+        } catch {
+          if (!isCurrent(token)) return
+          publish({ jobError: true })
+        }
+        if (!isCurrent(token) || state.target === null) return
+        jobTimer = setTimeout(() => { jobTimer = undefined; void pollJob(token, jobId) }, state.jobError ? 2000 : 650)
+      }
+
+      const refreshIndex = async (token) => {
+        if (!isCurrent(token) || state.target === null) return
+        try {
+          const payload = await postAux(INDEX_STATUS_ROUTE, {}, 15000)
+          if (!isCurrent(token)) return
+          publish({ indexStatus: payload.status })
+        } catch { /* indexing status is advisory; a transient failure is retried */ }
+        if (!isCurrent(token) || state.target === null) return
+        indexTimer = setTimeout(() => { indexTimer = undefined; void refreshIndex(token) }, state.indexStatus?.state === 'scanning' ? 900 : 2500)
+      }
+
+      const loadAuxiliary = async (token) => {
+        const workspaceId = state.target?.workspaceId
+        try { publish({ settingsBusy: false, settingsMessage: null, indexStatus: state.indexStatus || { state: 'idle', completed: 0, pending: 0, total: 0 } }) } catch { /* disposed */ }
+        void refreshIndex(token)
+        try {
+          const payload = await postAux(SETTINGS_ROUTE, { action: 'get' }, 15000)
+          if (isCurrent(token)) publish({ settings: payload.settings, secureStorageAvailable: payload.secureStorageAvailable === true })
+        } catch { /* settings remain unavailable; core cleanup still works */ }
+        try {
+          const payload = await postAux(JOBS_LIST_ROUTE, {}, 15000)
+          if (!isCurrent(token) || state.target === null) return
+          const history = Array.isArray(payload.jobs) ? payload.jobs.filter(job => job.workspaceId === workspaceId) : []
+          const active = history.find(job => !terminalJob(job))
+          if (active !== undefined) {
+            publish({ job: active, jobHistory: history, phase: 'job', jobError: false, previewInventory: null, selectedIds: new Set() })
+            indexTimer !== undefined && clearTimeout(indexTimer)
+            indexTimer = undefined
+            await pollJob(token, active.id)
+          } else publish({ jobHistory: history })
+        } catch { /* job progress is discoverable again on reopen */ }
+      }
+
       const loadList = async (token) => {
         const abort = new AbortController()
         activeAbort = abort
@@ -2496,7 +2754,7 @@ window.__ModuleLoader__.load({
               method: 'POST',
               credentials: 'same-origin',
               headers: { accept: 'application/json', 'content-type': 'application/json' },
-              body: JSON.stringify({ locale: requestLocale() }),
+              body: JSON.stringify({ locale: requestLocale(), workspaceId: state.target?.workspaceId }),
               signal: abort.signal,
             })
           } catch (error) {
@@ -2554,12 +2812,14 @@ window.__ModuleLoader__.load({
             phase: 'picker',
             sessions: list.sessions,
             total: list.total,
+            workspace: list.workspace || state.workspace,
             selectedSessionIds: new Set(),
             errorCode: null,
             errorVariant: null,
             errorScope: null,
             errorDetail: '',
           })
+          void loadAuxiliary(token)
         } finally {
           clearTimeout(timeout)
           if (activeAbort === abort) activeAbort = null
@@ -2581,7 +2841,7 @@ window.__ModuleLoader__.load({
               method: 'POST',
               credentials: 'same-origin',
               headers: { accept: 'application/json', 'content-type': 'application/json' },
-              body: JSON.stringify({ sessionIds, locale: requestLocale() }),
+              body: JSON.stringify({ sessionIds, locale: requestLocale(), workspaceId: state.target?.workspaceId }),
               signal: abort.signal,
             })
           } catch (error) {
@@ -2617,6 +2877,7 @@ window.__ModuleLoader__.load({
             errorScope: null,
             errorDetail: '',
           })
+          void refreshIndex(token)
         } finally {
           clearTimeout(timeout)
           if (activeAbort === abort) activeAbort = null
@@ -2671,22 +2932,34 @@ window.__ModuleLoader__.load({
           return () => { listeners.delete(listener) }
         },
         open(target) {
-          if (disposed || target === null || typeof target !== 'object' || state.phase === 'deleting') return
+          if (disposed || target === null || typeof target !== 'object') return
+          if (typeof target.workspaceId !== 'string' || target.workspaceId.length === 0) return
           generation += 1
           const token = generation
           abortActive()
+          clearPolling()
           const returnFocus = target.returnFocus !== null && typeof target.returnFocus === 'object' && typeof target.returnFocus.focus === 'function'
             ? target.returnFocus
             : null
           publish({
-            target: { returnFocus },
+            target: { returnFocus, workspaceId: target.workspaceId, workspaceTitle: typeof target.workspaceTitle === 'string' ? target.workspaceTitle : '' },
+            workspace: { id: target.workspaceId, title: target.workspaceTitle || '' },
             phase: 'loading-list',
             sessions: [],
             total: 0,
             query: '',
+            ageDays: 0,
+            flag: 'all',
             selectedSessionIds: new Set(),
             previewInventory: null,
             selectedIds: new Set(),
+            job: null,
+            jobHistory: [],
+            jobError: false,
+            indexStatus: null,
+            settings: null,
+            settingsBusy: false,
+            settingsMessage: null,
             errorCode: null,
             errorDetail: '',
             errorScope: null,
@@ -2696,18 +2969,23 @@ window.__ModuleLoader__.load({
           void loadList(token)
         },
         cancel() {
-          if (disposed || state.phase === 'deleting') return
+          if (disposed) return
           generation += 1
           abortActive()
+          clearPolling()
           publish({
             target: null,
             phase: 'idle',
             sessions: [],
             total: 0,
             query: '',
+            ageDays: 0,
+            flag: 'all',
             selectedSessionIds: new Set(),
             previewInventory: null,
             selectedIds: new Set(),
+            job: null,
+            jobError: false,
             errorCode: null,
             errorDetail: '',
             errorScope: null,
@@ -2736,6 +3014,27 @@ window.__ModuleLoader__.load({
           if (disposed || state.phase !== 'picker' || typeof query !== 'string') return
           if (query !== state.query) publish({ query })
         },
+        setFilter(patch) {
+          if (disposed || state.phase !== 'picker' || patch === null || typeof patch !== 'object') return
+          const next = {}
+          if ([0, 7, 30, 90].includes(patch.ageDays)) next.ageDays = patch.ageDays
+          if (['all', 'tracked', 'warnings'].includes(patch.flag)) next.flag = patch.flag
+          if (Object.keys(next).length > 0) publish(next)
+        },
+        selectRange(start, end) {
+          if (disposed || state.phase !== 'picker') return
+          const list = filterArchivedSessions(state.sessions, state.query, { ageDays: state.ageDays, flag: state.flag })
+          let from = Number(start)
+          let to = Number(end)
+          if (!Number.isInteger(from) || !Number.isInteger(to)) return
+          if (from > to) [from, to] = [to, from]
+          from = Math.max(1, from)
+          to = Math.min(list.length, to)
+          if (from > to) return
+          const next = new Set(state.selectedSessionIds)
+          for (const session of list.slice(from - 1, to)) next.add(session.sessionId)
+          publish({ selectedSessionIds: next })
+        },
         toggleSession(sessionId, checked) {
           if (disposed || state.phase !== 'picker') return
           if (!state.sessions.some(session => session.sessionId === sessionId)) return
@@ -2748,7 +3047,7 @@ window.__ModuleLoader__.load({
         },
         toggleAllShown() {
           if (disposed || state.phase !== 'picker') return
-          const ids = filterArchivedSessions(state.sessions, state.query).map(session => session.sessionId)
+          const ids = filterArchivedSessions(state.sessions, state.query, { ageDays: state.ageDays, flag: state.flag }).map(session => session.sessionId)
           if (ids.length === 0) return
           const next = new Set(state.selectedSessionIds)
           const allSelected = ids.every(id => next.has(id))
@@ -2842,7 +3141,7 @@ window.__ModuleLoader__.load({
           if (disposed || state.phase !== 'review' || state.previewInventory === null || state.selectedIds.size === 0) return
           publish({ selectedIds: new Set() })
         },
-        async confirmDelete() {
+        async confirmDeleteLegacy() {
           if (disposed || state.target === null || state.previewInventory === null || state.phase !== 'review') return
           const inventory = state.previewInventory
           const request = buildBulkSelections(inventory, state.selectedIds)
@@ -2919,6 +3218,45 @@ window.__ModuleLoader__.load({
             if (activeAbort === abort) activeAbort = null
           }
         },
+        async confirmDelete() {
+          if (disposed || state.target === null || state.previewInventory === null || state.phase !== 'review') return
+          const inventory = state.previewInventory
+          const request = buildBulkSelections(inventory, state.selectedIds)
+          const workspaceId = state.target.workspaceId
+          if (request.sessionIds.length === 0 || typeof workspaceId !== 'string') return
+          generation += 1
+          abortActive()
+          publish({ phase: 'starting-job', errorCode: null, errorDetail: '', errorScope: null, errorVariant: null, jobError: false })
+          try {
+            const payload = await postAux(JOBS_START_ROUTE, { workspaceId, sessionIds: request.sessionIds, selections: request.selections, locale: requestLocale() }, BULK_INVENTORY_TIMEOUT_MS)
+            if (!isCurrent(generation) || state.target === null) return
+            publish({ phase: 'job', job: payload.job, jobError: false, previewInventory: state.previewInventory })
+            clearPolling()
+            await pollJob(generation, payload.job.id)
+          } catch (error) {
+            if (!isCurrent(generation) || state.target === null) return
+            const code = error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message) ? error.message : 'JOB_START_FAILED'
+            logFailure('[archived-session-cleaner] durable job was not started:', code, error instanceof Error ? error.message : String(error))
+            publish({ phase: 'review', errorCode: code, errorScope: 'delete', errorVariant: null, errorDetail: error instanceof Error ? error.message : String(error) })
+          }
+        },
+        async controlIndex(action) {
+          if (disposed || state.target === null || !['pause', 'resume'].includes(action)) return
+          try {
+            const payload = await postAux(INDEX_CONTROL_ROUTE, { action }, 15000)
+            if (state.target !== null) publish({ indexStatus: payload.status })
+          } catch { /* the next status poll reports the real state */ }
+        },
+        async saveSettings(draft) {
+          if (disposed || state.target === null || draft === null || typeof draft !== 'object') return
+          publish({ settingsBusy: true, settingsMessage: null })
+          try {
+            const payload = await postAux(SETTINGS_ROUTE, { action: 'update', settings: draft }, 30000)
+            if (state.target !== null) publish({ settings: payload.settings, secureStorageAvailable: payload.secureStorageAvailable === true, settingsBusy: false, settingsMessage: 'saved' })
+          } catch {
+            if (state.target !== null) publish({ settingsBusy: false, settingsMessage: 'failed' })
+          }
+        },
         dismissNotice() {
           if (disposed || state.notice === null) return
           clearNoticeTimer()
@@ -2929,6 +3267,7 @@ window.__ModuleLoader__.load({
           generation += 1
           abortActive()
           clearNoticeTimer()
+          clearPolling()
           listeners.clear()
         },
       }
@@ -3207,6 +3546,7 @@ window.__ModuleLoader__.load({
       if (warning && notice.warningCount > 0) {
         paragraphs.push({ key: 'warnings', text: t('notice.countItem', { label: t('notice.warnings'), count: notice.warningCount }), meta: true })
       }
+      if (notice.pendingReconciliation > 0) paragraphs.push({ key: 'reconcile', text: t('bulk.jobPendingReconciliation', { count: notice.pendingReconciliation }), meta: true })
       if (notice.pendingRestart) paragraphs.push({ key: 'restart', text: t('notice.pendingRestart') })
 
       return h('div', {
@@ -3338,6 +3678,7 @@ window.__ModuleLoader__.load({
     function BulkSessionRow({ session, selected, t, onToggle }) {
       const title = session.title || t('dialog.untitled')
       const workspace = session.workspace || t('bulk.workspaceUnknown')
+      const date = session.updatedAt > 0 ? new Date(session.updatedAt).toLocaleDateString() : t('bulk.dateUnknown')
       return h('label', { className: 'dsh-asc-item dsh-asc-bulk-row' },
         h('input', {
           type: 'checkbox',
@@ -3347,12 +3688,134 @@ window.__ModuleLoader__.load({
         }),
         h('span', { className: 'dsh-asc-item-content' },
           h('span', { className: 'dsh-asc-item-title', title }, title),
-          h('span', { className: 'dsh-asc-subtitle', title: session.sessionId }, `${workspace} · ${shortSessionId(session.sessionId)}`),
+          h('span', { className: 'dsh-asc-subtitle', title: session.sessionId },
+            `${shortSessionId(session.sessionId)} · ${date}`,
+            h('span', { className: 'dsh-asc-v13-tags' },
+              session.hasTracked && h('span', null, t('bulk.trackedTag')),
+              session.hasWarnings && h('span', null, t('bulk.warningTag')),
+            ),
+          ),
         ),
       )
     }
 
-    function BulkPicker({ state, controller, t }) {
+    function RangeSelector({ count, controller, t }) {
+      const [from, setFrom] = React.useState('1')
+      const [to, setTo] = React.useState(String(Math.max(1, count)))
+      React.useEffect(() => { setTo(value => value === '' ? String(Math.max(1, count)) : value) }, [count])
+      return h('div', { className: 'dsh-asc-v13-row' },
+        h('label', null, t('bulk.rangeFrom'), h('input', { type: 'number', min: 1, max: Math.max(1, count), value: from, onChange: event => setFrom(event.target.value) })),
+        h('label', null, t('bulk.rangeTo'), h('input', { type: 'number', min: 1, max: Math.max(1, count), value: to, onChange: event => setTo(event.target.value) })),
+        h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: count === 0, onClick: () => controller.selectRange(from, to) }, t('bulk.selectRange')),
+      )
+    }
+
+    function IndexStatusBar({ state, controller, t }) {
+      const status = state.indexStatus
+      if (status === null || status === undefined) return null
+      const total = Math.max(0, Number(status.total) || 0)
+      const completed = Math.max(0, Number(status.completed) || 0)
+      const percent = total > 0 ? Math.max(0, Math.min(100, Math.round(completed / total * 100))) : (status.state === 'idle' ? 100 : 0)
+      let message
+      if (status.state === 'scanning') message = t('bulk.indexScanning', { current: completed + 1, total: Math.max(total, completed + 1), percent })
+      else if (status.state === 'paused' || status.paused) message = t('bulk.indexPaused', { completed, pending: Number(status.pending) || 0 })
+      else message = t('bulk.indexIdle', { completed })
+      return h('div', { className: 'dsh-asc-v13-panel' },
+        h('div', { className: 'dsh-asc-v13-actions' },
+          h('strong', null, t('bulk.indexTitle')),
+          h('span', { role: 'status', 'aria-live': 'polite' }, message),
+          (status.state === 'scanning' || status.paused) && h('button', {
+            type: 'button', className: 'dsh-asc-button dsh-asc-v13-small',
+            onClick: () => controller.controlIndex(status.paused ? 'resume' : 'pause'),
+          }, t(status.paused ? 'bulk.resumeIndex' : 'bulk.pauseIndex')),
+        ),
+        h('div', { className: 'dsh-asc-v13-progress', 'aria-hidden': 'true' }, h('span', { style: { width: `${percent}%` } })),
+        Number(status.incomplete) > 0 && h('div', null, t('bulk.indexIncomplete', { count: status.incomplete })),
+      )
+    }
+
+    function SnapshotSettingsPanel({ state, controller, t }) {
+      const [draft, setDraft] = React.useState(null)
+      React.useEffect(() => {
+        if (state.settings !== null) setDraft({ ...state.settings, excludePatterns: Array.isArray(state.settings.excludePatterns) ? state.settings.excludePatterns.join('\n') : '' })
+      }, [state.settings])
+      if (draft === null) return null
+      const set = patch => setDraft(current => ({ ...current, ...patch }))
+      const save = () => controller.saveSettings({
+        snapshotsEnabled: draft.snapshotsEnabled === true,
+        secureStorage: draft.secureStorage === true && state.secureStorageAvailable === true,
+        maxFileMiB: Number(draft.maxFileMiB), maxSessionMiB: Number(draft.maxSessionMiB), expiryDays: Number(draft.expiryDays),
+        excludePatterns: String(draft.excludePatterns || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean),
+      })
+      return h('details', { className: 'dsh-asc-v13-settings' },
+        h('summary', null, t('bulk.settingsTitle')),
+        h('div', { className: 'dsh-asc-v13-grid' },
+          h('label', { className: 'dsh-asc-v13-wide' }, h('span', null, h('input', { type: 'checkbox', checked: draft.snapshotsEnabled === true, onChange: event => set({ snapshotsEnabled: event.target.checked }) }), ' ', t('bulk.snapshotsEnabled'))),
+          h('label', { className: 'dsh-asc-v13-wide' }, h('span', null, h('input', { type: 'checkbox', disabled: !state.secureStorageAvailable, checked: state.secureStorageAvailable && draft.secureStorage === true, onChange: event => set({ secureStorage: event.target.checked }) }), ' ', t('bulk.secureStorage'))),
+          !state.secureStorageAvailable && h('p', { className: 'dsh-asc-v13-wide' }, t('bulk.secureUnavailable')),
+          h('label', null, t('bulk.maxFile'), h('input', { type: 'number', min: 1, max: 1024, value: draft.maxFileMiB, onChange: event => set({ maxFileMiB: event.target.value }) })),
+          h('label', null, t('bulk.maxSession'), h('input', { type: 'number', min: 1, max: 8192, value: draft.maxSessionMiB, onChange: event => set({ maxSessionMiB: event.target.value }) })),
+          h('label', null, t('bulk.expiryDays'), h('input', { type: 'number', min: 1, max: 3650, value: draft.expiryDays, onChange: event => set({ expiryDays: event.target.value }) })),
+          h('label', { className: 'dsh-asc-v13-wide' }, t('bulk.excludePatterns'), h('textarea', { value: draft.excludePatterns, spellCheck: false, onChange: event => set({ excludePatterns: event.target.value }) })),
+        ),
+        h('div', { className: 'dsh-asc-v13-actions' },
+          h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: state.settingsBusy, onClick: save }, t(state.settingsBusy ? 'bulk.savingSettings' : 'bulk.saveSettings')),
+          state.settingsMessage === 'saved' && h('span', { role: 'status' }, t('bulk.settingsSaved')),
+          state.settingsMessage === 'failed' && h('span', { role: 'alert' }, t('bulk.settingsFailed')),
+        ),
+      )
+    }
+
+    function jobStatusLabel(t, status) {
+      return t(`bulk.job${status.split('_').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('')}`)
+    }
+
+    function JobProgress({ state, controller, t }) {
+      const job = state.job
+      if (job === null) return null
+      let processing = 0
+      let queued = 0
+      let failed = 0
+      let completed = 0
+      for (const target of job.targets) {
+        if (target.status === 'processing') processing += 1
+        else if (target.status === 'queued') queued += 1
+        else if (target.status === 'failed') failed += 1
+        else completed += 1
+      }
+      const percent = job.targets.length > 0 ? Math.round((completed + failed) / job.targets.length * 100) : 0
+      const pendingReconciliation = Number(job.summary?.pendingReconciliation) || 0
+      return h(React.Fragment, null,
+        h('p', { className: 'dsh-asc-bulk-intro' }, t('bulk.jobWorkspace', { workspace: job.workspaceTitle || state.target?.workspaceTitle || '—' })),
+        h('div', { className: 'dsh-asc-v13-panel' },
+          h('strong', { role: 'status', 'aria-live': 'polite' }, t('bulk.jobOverall', { status: jobStatusLabel(t, job.status) })),
+          h('div', null, t('bulk.jobCounts', { completed, processing, queued, failed })),
+          h('div', { className: 'dsh-asc-v13-progress', 'aria-hidden': 'true' }, h('span', { style: { width: `${percent}%` } })),
+          state.jobError && h('div', { role: 'alert' }, t('bulk.jobUnconfirmed')),
+          pendingReconciliation > 0 && h('div', { role: 'note' }, t('bulk.jobPendingReconciliation', { count: pendingReconciliation })),
+        ),
+        h('ul', { className: 'dsh-asc-v13-job-list' },
+          job.targets.map(target => h('li', { key: target.sessionId },
+            h('span', null, h('strong', null, target.title || t('dialog.untitled')), h('br'), t('bulk.jobSelected', { count: target.selectedCount || 0 })),
+            h('span', { 'aria-label': `${target.status}: ${target.title || target.sessionId}` }, jobStatusLabel(t, target.status), target.error?.code ? ` · ${target.error.code}` : '', target.result?.warnings?.length ? ` · ${target.result.warnings.join(', ')}` : ''),
+          )),
+        ),
+      )
+    }
+
+    function LatestJobSummary({ state, t }) {
+      const latest = state.jobHistory?.[0]
+      if (latest === undefined || !['completed', 'completed_with_warnings', 'failed'].includes(latest.status)) return null
+      let completed = 0
+      let failed = 0
+      for (const target of latest.targets) { if (target.status === 'completed') completed += 1; else if (target.status === 'failed') failed += 1 }
+      return h('div', { className: 'dsh-asc-v13-panel', role: 'status', 'aria-live': 'polite' },
+        h('strong', null, t('bulk.jobTitle')), ' · ', jobStatusLabel(t, latest.status), ' · ',
+        t('bulk.jobCounts', { completed, processing: 0, queued: 0, failed }),
+      )
+    }
+
+    function BulkPickerLegacy({ state, controller, t }) {
       const sessions = state.sessions
       const visible = filterArchivedSessions(sessions, state.query)
       if (sessions.length === 0) {
@@ -3424,6 +3887,71 @@ window.__ModuleLoader__.load({
                 t,
                 onToggle: controller.toggleSession,
               })),
+            ),
+      )
+    }
+
+    function BulkPicker({ state, controller, t }) {
+      const workspace = state.workspace?.title || state.target?.workspaceTitle || t('bulk.workspaceUnknown')
+      if (state.sessions.length === 0) {
+        return h(React.Fragment, null,
+          h('p', { id: 'dsh-asc-bulk-intro', className: 'dsh-asc-bulk-intro' }, t('bulk.scopedDescription')),
+          h('div', { className: 'dsh-asc-v13-panel' }, t('bulk.scopeLabel', { workspace })),
+          h(IndexStatusBar, { state, controller, t }),
+          h(LatestJobSummary, { state, t }),
+          h('div', { className: 'dsh-asc-empty' },
+            h('span', { className: 'dsh-asc-empty-icon', 'aria-hidden': 'true' }, h(SuccessIcon)),
+            h('h3', { className: 'dsh-asc-empty-title' }, t('bulk.noArchivedTitle')),
+            h('p', { className: 'dsh-asc-empty-body' }, t('bulk.noArchivedBody')),
+          ),
+        )
+      }
+      const visible = filterArchivedSessions(state.sessions, state.query, { ageDays: state.ageDays, flag: state.flag })
+      const selectedCount = state.selectedSessionIds.size
+      const shownSelected = visible.filter(session => state.selectedSessionIds.has(session.sessionId)).length
+      const checked = visible.length > 0 && shownSelected === visible.length
+      const indeterminate = shownSelected > 0 && shownSelected < visible.length
+      const filtered = state.query.trim().length > 0 || state.ageDays > 0 || state.flag !== 'all'
+      return h(React.Fragment, null,
+        h('p', { id: 'dsh-asc-bulk-intro', className: 'dsh-asc-bulk-intro' }, t('bulk.scopedDescription')),
+        h('div', { className: 'dsh-asc-v13-panel' }, t('bulk.scopeLabel', { workspace })),
+        h(IndexStatusBar, { state, controller, t }),
+        h(LatestJobSummary, { state, t }),
+        h(SnapshotSettingsPanel, { state, controller, t }),
+        h('div', { className: 'dsh-asc-bulk-search' },
+          h('input', {
+            type: 'search', className: 'dsh-asc-bulk-input', value: state.query,
+            placeholder: t('bulk.searchPlaceholder'), 'aria-label': t('bulk.searchLabel'), autoComplete: 'off', spellCheck: false,
+            onChange: event => controller.setQuery(event.target.value),
+          }),
+          state.query.length > 0 && h('button', { type: 'button', className: 'dsh-asc-bulk-search-clear', 'aria-label': t('bulk.clearSearch'), title: t('bulk.clearSearch'), onClick: () => controller.setQuery('') }, h(CloseIcon)),
+        ),
+        h('div', { className: 'dsh-asc-v13-row' },
+          h('label', null, t('bulk.ageLabel'), h('select', { value: String(state.ageDays), onChange: event => controller.setFilter({ ageDays: Number(event.target.value) }) },
+            h('option', { value: '0' }, t('bulk.ageAll')), h('option', { value: '7' }, t('bulk.age7')), h('option', { value: '30' }, t('bulk.age30')), h('option', { value: '90' }, t('bulk.age90')),
+          )),
+          h('label', null, t('bulk.flagLabel'), h('select', { value: state.flag, onChange: event => controller.setFilter({ flag: event.target.value }) },
+            h('option', { value: 'all' }, t('bulk.flagAll')), h('option', { value: 'tracked' }, t('bulk.flagTracked')), h('option', { value: 'warnings' }, t('bulk.flagWarnings')),
+          )),
+        ),
+        h('div', { className: 'dsh-asc-bulk-meta' },
+          h('span', null, t('bulk.total', { count: state.total })),
+          filtered && h('span', { className: 'dsh-asc-bulk-meta-dot', 'aria-hidden': 'true' }),
+          filtered && h('span', null, t('bulk.shown', { count: visible.length })),
+        ),
+        h('div', { className: 'dsh-asc-selection' },
+          h('label', { className: 'dsh-asc-master', title: t('bulk.selectAllShown') },
+            h(TriCheckbox, { checked, indeterminate, disabled: visible.length === 0, onChange: () => controller.toggleAllShown() }),
+            h('span', null, t('bulk.selectAllShown')),
+          ),
+          h('span', { className: 'dsh-asc-selection-count' }, t('bulk.selectedSummary', { selected: selectedCount, total: state.sessions.length })),
+          h('button', { type: 'button', className: 'dsh-asc-clear', 'aria-disabled': selectedCount === 0 ? 'true' : undefined, onClick: () => { if (selectedCount > 0) controller.clearSessionSelection() } }, t('bulk.clearSelection')),
+        ),
+        h(RangeSelector, { count: visible.length, controller, t }),
+        visible.length === 0
+          ? h('p', { className: 'dsh-asc-bulk-nomatch' }, t('bulk.noMatches'))
+          : h('div', { className: 'dsh-asc-bulk-list', role: 'group', 'aria-label': t('bulk.title') },
+              visible.map(session => h(BulkSessionRow, { key: session.sessionId, session, selected: state.selectedSessionIds.has(session.sessionId), t, onToggle: controller.toggleSession })),
             ),
       )
     }
@@ -3867,7 +4395,7 @@ window.__ModuleLoader__.load({
     function ArchivedBulkOverlay({ controller, t }) {
       const state = useControllerState(controller)
       const open = state.target !== null
-      const busy = state.phase === 'deleting'
+      const busy = state.phase === 'starting-job'
       const dialogRef = React.useRef(null)
       const restoreCancelRef = React.useRef(null)
       const lastFocusEpoch = React.useRef('closed')
@@ -3875,8 +4403,10 @@ window.__ModuleLoader__.load({
 
       const focusEpoch = !open
         ? 'closed'
-        : state.phase === 'deleting'
+        : state.phase === 'starting-job'
           ? 'deleting'
+          : state.phase === 'job'
+            ? 'job'
           : state.phase === 'review'
             ? state.previewInventory === null ? 'preview-error' : state.previewInventory.sessions.length === 0 ? 'preview-empty' : 'review'
             : state.phase
@@ -3972,6 +4502,22 @@ window.__ModuleLoader__.load({
             ),
           )
           footer = cancelOnlyFooter()
+        } else if (phase === 'starting-job') {
+          describedBy = 'dsh-asc-dialog-status'
+          body = h('div', { className: 'dsh-asc-state' },
+            h('span', { className: 'dsh-asc-spinner dsh-asc-spinner-large', 'aria-hidden': 'true' }),
+            h('p', { id: 'dsh-asc-dialog-status', className: 'dsh-asc-state-title', role: 'status', 'aria-live': 'polite' }, t('bulk.deleting', { count: state.selectedSessionIds.size })),
+          )
+          footer = cancelOnlyFooter()
+        } else if (phase === 'job') {
+          title = t('bulk.jobTitle')
+          describedBy = 'dsh-asc-bulk-intro'
+          body = h(JobProgress, { state, controller, t })
+          footer = h('footer', { className: 'dsh-asc-footer' },
+            h('div', { className: 'dsh-asc-actions' },
+              h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-button-primary', 'data-autofocus': 'true', onClick: () => controller.cancel() }, t('bulk.jobHide')),
+            ),
+          )
         } else if (phase === 'review' && state.previewInventory === null) {
           const count = state.selectedSessionIds.size
           title = t('bulk.previewErrorTitle')
@@ -4032,6 +4578,7 @@ window.__ModuleLoader__.load({
             if (skipped.omitted > 0) skippedCodes.push(`+${skipped.omitted}`)
             body = h(React.Fragment, null,
               h(BulkTargetBanner, { sessions: inventory.sessions, t }),
+              h(IndexStatusBar, { state, controller, t }),
               skipped.total > 0 && h('div', { className: 'dsh-asc-bulk-warning', role: 'note' },
                 h('p', { className: 'dsh-asc-bulk-warning-title' }, t(skipped.total === 1 ? 'bulk.skippedOne' : 'bulk.skippedMany', { count: skipped.total })),
                 skippedCodes.length > 0 && h('p', { className: 'dsh-asc-bulk-warning-codes' }, `${t('notice.notRemoved')} — ${skippedCodes.join(', ')}`),
@@ -4170,8 +4717,9 @@ window.__ModuleLoader__.load({
 
         function ArchivedSessionBulkMenuItem({ sessionId, useWorkspaces, useMenuOpenState, t }) {
           const archived = useWorkspaces(snapshot => snapshot.archivedSessionIds.includes(sessionId))
+          const workspace = useWorkspaces(snapshot => snapshot.items.find(item => Array.isArray(item.sessionIds) && item.sessionIds.includes(sessionId)) ?? null)
           const [, setOpen] = useMenuOpenState()
-          if (!archived) return null
+          if (!archived || workspace === null) return null
           return h('button', {
             type: 'button',
             role: 'menuitem',
@@ -4185,7 +4733,7 @@ window.__ModuleLoader__.load({
               event.preventDefault()
               event.stopPropagation()
               setOpen(false)
-              setTimeout(() => { bulkController.open({ returnFocus }) }, 0)
+              setTimeout(() => { bulkController.open({ returnFocus, workspaceId: workspace.workspaceId, workspaceTitle: workspace.title || workspace.path || '' }) }, 0)
             },
           },
             h(BulkTrashIcon, { className: 'dsh-asc-menu-icon' }),

@@ -5,229 +5,207 @@
 <a id="zh"></a>
 ## 简体中文
 
-这是一个面向 DeepSeek Harness（DSH）的外部插件。它只修改 DSH 的公开扩展点，不修改 DSH 本身。插件在已归档会话的右键菜单中增加“删除已归档会话…”，先展示可供核对的清理清单，再永久删除会话及您勾选的相关数据。
+面向 DeepSeek Harness（DSH）的外部插件。它只使用公开扩展点，不修改 DSH 本身；在已归档会话的右键菜单中提供“删除已归档会话…”和“批量删除已归档会话…”，先列出可核对的活动，再永久删除所选会话及明确勾选的关联数据。要求 DSH `0.3.0-rc.4`，界面与提示提供中文和英文。
 
-要求 DSH `0.3.0-rc.4`（本插件实际构建和测试的版本）。界面、错误提示与插件元数据均提供中文和英文。
+### 安装（1.3.0）
 
-### 安装
-
-**从 npm 安装（推荐）。** 在 DSH 的 **插件** 页面安装 `dsh-archived-session-cleaner@1.2.0`；也可以让具有插件管理权限的 Agent 调用 `plugin_manager` 的 `install_bundle`，目标为 `dsh-archived-session-cleaner@1.2.0`。安装完成后确认 bundle 已启用。安装或更新第三方插件会在本机 DSH 进程中运行其代码，请只安装您信任的来源。
-
-**直接从 GitHub 安装。** 本 DSH 版本也接受 Git 依赖规格，例如：
+从 npm 安装 `dsh-archived-session-cleaner@1.3.0`，或在插件管理/`plugin_manager.install_bundle` 中指定同一规格。也可固定 Git 标签：
 
 ```text
-github:BeiMu-new/dsh-archived-session-cleaner#v1.2.0
+github:BeiMu-new/dsh-archived-session-cleaner#v1.3.0
 ```
 
-也可以使用完整提交号代替标签。用于长期部署时建议固定完整提交号；DSH 的 Git 更新功能要求完整 40 位提交号才能识别更新。仓库根目录就是 bundle 包目录，无需构建步骤或额外依赖。
+长期部署建议固定完整提交号。仓库根目录就是 bundle，无需构建。插件在 Host 本机进程内运行；只安装您信任的来源。v1.2.0 仍保留在 npm 与 GitHub Releases，便于回退。
 
-**从本地源码安装。** 在 DSH 的插件管理中使用该插件目录的绝对路径，或让 Agent 将 `install_bundle` 的 `target` 设为该目录。安装位置是 DSH 当前 profile；关闭或移除 bundle 不会撤销已经完成的删除。
+### 工作区限定的批量清理（最高优先级）
 
-### 使用方法
+在某个工作区的**已归档会话**右键菜单中选择“批量删除已归档会话…”。选择器只列出注册表认定属于该工作区的已归档会话，标题栏显示“工作区范围：…”。它不再提供跨工作区的全局列表。批量复核清单和后台任务都会再次核验：
 
-1. 在侧边栏打开 **视图选项 → 全部对话（显示已归档）** 或 **仅显示已归档**，找到已归档的对话。
-2. 打开该会话的 **…** 菜单，选择红色的 **删除已归档会话…**。
-3. 等待核对对话框加载。对话框先列出随会话始终删除的内容，然后按类别列出可选项目：
-   - **新建的文件**：在任意已注册 DSH 工作区内记录到的新文件。默认勾选。
-   - **DSH 工作区之外的文件**：记录中位于已注册工作区之外的新建路径，显示完整路径，默认不勾选。
-   - **需要核对**：对话写入之后又被更改、Git 观察结果不明确或受保护的项目。请先核对再勾选。
-   - **此对话修改过的原有文件**：不会整文件自动删除。若有捕获的原版，勾选 **恢复** 会还原到对话前的内容；否则文件保持原样并显示为受保护。
-   - **子代理与子会话**：由此对话派生的会话。子代理会话默认勾选；分叉等其他派生会话由您决定。
-   - **定时任务**：涉及此对话的任务。正在执行的任务会被禁用。
-   - **附件**：DSH 保存的附件副本。仅由此对话引用的附件默认勾选；仍被其他保留对话引用的共享副本受保护。
-   - **此对话创建或安装的插件**：单独列出，**绝对不会自动选中**。只有明确勾选某个插件时才会移除它；不勾选清理器自身就会保留它。
-4. 每个项目都有独立复选框，可任意多选。可使用分组复选框的三种状态或 **全选** 选择全部符合条件的可选项目。**清除选择** 会清除所有已勾选项，包括手动勾选的插件。所有自动选择路径都排除插件。
-5. 检查确认按钮上的数量 **永久删除（已选 N 项）**，然后确认。未选择可选项目时按钮为 **永久删除（仅会话）**。在请求尚未发出时，点击 **取消**、按 Escape 或点击遮罩都会关闭对话框且不更改任何内容。
-6. 成功后右下角显示绿色通知，列出完成数量，可手动关闭，也在 12 秒后自动消失。部分成功或警告通知会一直保留到您关闭。
+- 列表请求必须带 `workspaceId`；Host 按 `workspaceRegistry.list()` 中的规范 ID 以及 `workspace.sessionIds` 过滤，不使用可伪造的标题或路径。
+- 复核请求中的任何非本工作区/未归档会话都会被拒绝（`WORKSPACE_SCOPE`），不会悄悄换成全局清单。
+- 保存任务时重新核验全部选择；真正删除每个会话前再次核验它仍属于任务的工作区且仍已归档。否则该目标失败为 `WORKSPACE_SCOPE`，不触碰其他工作区。
 
-### 批量删除
+选择器可按标题、工作区或 ID 后缀搜索，按最近活动（7/30/90 天）筛选，并按“有已跟踪产物”“有待复核标记”筛选。这两个标记来自清理器自己的观察账本中的跟踪项、争议/待定指纹或已过期快照，属于快速筛选信号，不等于完整扫描结果。可按当前筛选结果的序号范围勾选，也可逐项或全选当前显示项。行内显示短 ID、日期与标记。
 
-在任一已归档会话的右键菜单中选择 **批量删除已归档会话…**。批量选择器只列出已归档会话，可按标题、工作区或会话 ID 末尾搜索；可逐项勾选，也可用全选选择当前筛选结果。确认所选会话后，Host 会为这些会话生成一份合并的可选项目清单，仍按新建文件、修改过的原有文件、子会话、任务、附件和插件分组。相同规则继续适用：新文件默认勾选，修改过的原有文件只提供可选恢复，工作区之外的项目和插件默认不勾选；插件仍不能通过分组或全选自动选中。
+### 持久批量任务
 
-最终确认后只需发出一次批量请求。Host 逐会话执行，并在删除每个会话前按该会话的最新状态重新校验选择；一个会话失败不会回滚或跳过其他会话。完成后显示成功总数，以及失败、跳过或警告的数量；部分完成的警告会保留到手动关闭。
+最终确认后，浏览器只提交一次创建请求。Host 将任务原子写入 `<DSH_HOME>/archived-session-cleaner/jobs/<uuid>.json`，旋即返回；任务在后台按会话顺序处理。每个目标有 `queued`、`processing`、`completed`、`failed`，整体为 `queued`、`running`、`completed`、`completed_with_warnings` 或 `failed`。界面显示工作区、整体状态、各类计数、每会话标题/所选操作数/状态/错误码或警告。
 
-### 性能与附件索引
+关闭对话框、刷新页面或重启 DSH 都不会丢掉队列：重新打开此工作区的批量窗口会自动发现活动任务并恢复进度；对话框也显示“转到后台继续”。重启时先前处于 `processing` 的目标会重新排队。删除按目标幂等：若上次已退休会话记录，重试返回 `alreadyDeleted` 且不重复计数。单个目标失败不会跳过后续目标。明确的失败会保留在任务清单；中断的当前目标会自动续做。终态任务保留约 7 天供查看，然后由启动清理移除。
 
-1.2.0 修复了每次打开预览都解压所有其他会话日志来核对附件共享关系的问题。后台索引只保存每个日志提到的附件摘要，不复制聊天内容；缓存按日志路径、大小和修改时间复用，并持久化在 `<DSH_HOME>/archived-session-cleaner/attachment-references.json`。索引在插件启动后按小文件优先在后台增量建立，在压缩帧批次之间让出事件循环。预览和删除请求只查已建立的索引，不会等待重新扫描全部日志。
+Host 逐会话重新生成计划，只执行仍存在且未禁用的不透明项目 ID。每个文件/目录操作再次核对指纹或完整目录摘要，附件在删除每个实际存在的对象前检查引用。任务内**跨会话去重**：
 
-如果其他日志尚未完成索引，相关附件会显示“检查中”并保留，绝不会误当作专用附件删除；稍后重新打开对话框即可再次核对。已归档会话直接从本地持久日志读取；普通情况不再先执行一次完整的 DSH 重放校验。日志的解压、结果分析、脚本写入和附件引用索引是分开的：普通文件清理完全不依赖附件索引完成。
+- 同一路径在一个清单中只出现一次，标记为 N 个所选会话共用；合并后仍保留保守的默认选择规则。
+- 同一个附件或任务只作为一个合并项呈现；附件在所有所选引用会话都完成后仅移除一次，后续目标发现对象已不存在时不算失败或额外计数。若某个引用会话仍然保留，附件继续受保护。
+- 同一插件只作为一个条目、由主会话目标处理一次。插件始终不会自动选中。
+- 同一文件若有多个不同的原版恢复候选，或所选会话对同一路径的移除/恢复动作冲突，则整项禁用并报告一次 `RESTORE_CONFLICT`。可在单会话复核中自行决定，绝不会批量覆盖。
 
-### 始终删除的内容
+普通未合并项的计数、警告与原版相同；共享对象不会因每个会话各报一次而夸大“已移除”数量，也不会把已由另一所选会话移除的对象报成“项目已更改”。
 
-操作成功时，总会移除：
+### 增量附件索引与可见进度
 
-- 该会话保存的对话日志，以及其 DSH 自有会话目录内的文件。
-- 投影缓存记录，以及该对话在 DSH 工作区和归档中的登记。
-- 该会话私有的清理日志与本插件为它捕获的原版文件快照。
+索引缓存保存每个日志已消费到的**压缩帧字节边界**（v2 条目含 `offset`、累计附件摘要、是否到达完整 EOF）。启动预热或活动日志增长时，只读取该边界之后的字节并解码完整的新帧；不重新解压整份日志。若末尾是仍在写入的不完整帧，不推进边界、不把该日志视为已核对，相关附件继续显示“检查中”并受保护；下次查询或增长后再从同一边界重试。
 
-### 可选删除或恢复的内容
+批量窗口显示索引进度条、已检查/总数、待完成日志数与“末尾帧不完整”的数量。扫描经过 24 帧会让出事件循环；可在对话框按“暂停索引/继续索引”在当前帧边界暂停和恢复。这里使用协作式主线程扫描，不是 Worker 线程。
 
-只有默认勾选或由您明确勾选时才处理：
+### 快照策略
 
-- 在任意已注册 DSH 工作区内被记录为此对话新建的文件，受保护路径和之后又被更改的文件除外。
-- 您在“工作区之外”或“需要核对”中明确勾选的文件。
-- 仅由此对话引用的 DSH 附件对象。对于文件附件，同时删除显示名称别名与规范内容对象；共享副本始终保留。
-- 勾选的子代理或子会话，以同样的安全检查移除它们的 DSH 文件与记录。
-- 勾选的定时任务。删除会取消后续投递并移除任务历史；已经在执行的任务只禁用、不强制中断。
-- 明确勾选的已安装插件：通过 DSH 的配置插件管理器卸载；若其本地源码目录属于该插件，还会在注销后移除该目录。清理器自身的移除需分阶段完成，见下文。
+旧版默认设置保持向后兼容：文件工具首次修改已存在文件前尽量捕获原版。现在可在批量窗口的“快照与索引设置”配置：
 
-### 修改过的原有文件与恢复
+- 是否保留修改前快照（关闭只停止新捕获，旧快照仍受过期策略管理）；
+- 单文件大小上限（默认 32 MiB）与每会话总量上限（默认 256 MiB）；
+- 闲置快照过期天数（默认 30 天）。账本最后更新早于期限的会话，其快照目录会被清理，账本保留说明；启动和设置变更时检查，运行中每 6 小时再检查；
+- 排除的敏感文件名/路径模式（默认包括 `.env`、`*.pem`、`*.key`、`.ssh`、`.aws`、`.npmrc`、`.git-credentials` 等）；匹配路径任一段或文件名，排除项不会捕获；
+- 可选的加密快照：使用 AES-256-GCM；每个安装随机生成的 32 字节密钥作为 DSH Credentials 的不透明 grant 记录保存（键 `archived-session-cleaner/snapshot-key-v1`），不进入设置或工作区。凭据服务不可用时复选框禁用，新的捕获会安全跳过而不会写明文。该模式保护静态快照文件，安全性仍取决于本机 DSH Credentials 存储。
 
-插件不会自动删除整个原有文件。对于未来的对话，在文件工具第一次修改已存在的普通文件之前，Host 会把原版字节复制到该会话的私有快照中：单文件上限 32 MiB，每个会话总量上限 256 MiB。只有快照存在、且当前文件仍与该对话记录的最后状态一致时，才提供恢复。勾选恢复会用原版字节替换当前内容；它默认不勾选，也不会因为选择其他文件而被自动选中。
+旧版已捕获的明文快照保留原格式，只有新捕获在开启后加密；恢复时按账本中的格式读取。恢复仍只对当前指纹与最后观察一致的修改文件提供，默认未勾选。未捕获、敏感排除、超限、过期或之后又变化的原版不可恢复；这不妨碍删除，但不会假装可撤销。
 
-若文件后来又被修改、对话期间被删除、文件过大，或原版未成功捕获，则恢复不可用，项目显示为受保护。已经归档的老对话没有这些原版快照，因此其原有文件只显示为保留，不会提供误导性的恢复。删除或恢复中断时，私有快照会保留到操作可重试；成功后该会话的全部快照一并删除，不保留隐藏备份。
+### 更广的变化发现（尽力而为）
 
-### 证据来源
+保留所有文件工具意图和 DSH 原生 Git 工作区摘要。插件启用期间还为会话的 Shell 工具（名称含 bash/pwsh/powershell/shell/terminal）在有界预算内做前/后工作区元数据扫描：默认最多 12,000 项、1.8 秒，跳过 `.git`，不跟随符号链接，不读取内容；预算不足就跳过本次观察，绝不阻塞工具分派。
 
-Host 从两类证据生成一份清单，并在确认时重新生成清单、逐项校验浏览器提交的 ID：
+- 前后比较发现的新普通文件作为“已跟踪”的新建证据；已有文件发生变化的只有指纹，没有完整原版字节，因此标为修改但保留，不提供恢复。
+- **新建目录**单独标为“生成的文件夹”，默认不勾选。只有完整子树摘要（包括所有后代文件名/类型/大小/mtime/ctime/mode）与观察到的一致时，勾选后才会递归移除；新文件、改写或任何不确定变化都会使该项禁用为“之后又被更改”。
+- 仅观察工具调用返回前的同步副作用。后台作业、脱离工具后继续运行的进程、工作区之外、被忽略的 `.git` 内部、超出预算的树以及没有观察到的写入仍可能缺失。Shell 观察是补充证据，不是全知监控，也不会撤销外部影响。
 
-- **未来的实时跟踪。** 插件启用期间，Host 观察 DSH 文件工具使用的文件系统写入/编辑/删除意图，以及每轮结束后 DSH 原生工作区变更摘要。直接文件工具写入会在操作前判断是新建还是修改原有文件；Git 可见的 shell 变更可从原生摘要合并。新观察保存在 `<DSH_HOME>/archived-session-cleaner/`，原版快照也位于这个私有目录，不写入您的工作区。
-- **已记录的历史。** 对已归档对话，Host 只读取其持久日志，不把会话激活。它使用明确记录的结果：文件工具的 `Created file` / `Updated file`、成功的 `edit`、以及 `apply_patch` 的 A/M/D 状态。这些作为“来自历史记录”的可用证据。它还会读取日志中记录的附件引用，以及由工具成功安装插件的证据。
-- **DSH 自有关系。** 子会话来自持久头部的 `parentSession`；定时任务来自实时 schedule 目录的 `involvedSessionIds`；已安装插件来自 profile 的依赖和 bundle 登记。
+### 派生索引核对
 
-浏览器只提交不透明 ID。Host 不信任浏览器提供的路径：它重建清单，忽略未知或禁用的 ID，只执行新计划中仍存在的动作。文件 ID 包含当前指纹，因此若文件在预览与确认之间变化，就不再是原来选中的项目，会被保留。未勾选文件、受保护文件、共享附件以及无关 profile 数据都不会被移除。
+删除会话日志、投影缓存行并解除工作区/归档登记后，Host 尝试核对派生状态：
 
-### 重要限制与安全说明
+- 投影存储若提供 `get`，确认目标行读回为空；
+- 若运行版本有 `sessionQuery.searchSessions`，立即发起一次很小的搜索以驱动 DSH 自带的 SQLite 懒核对（它会删除源已不存在的索引行）。不直接改数据库。
+- 结果随目标保存：`reconciled`、`not-present`、`pending`、`verified`、`unverified` 等。搜索仍待核对、超时/失败或投影无法读回验证时添加 `RECONCILIATION_PENDING` 警告，并把任务标为“完成但有警告”，不会谎称索引已验证。
 
-- **尽力而为，不是万能撤销。** 任何本地清理器都无法撤销外部影响，例如已发送的邮件、已上传的数据、远程 API 变更，或改变另一台机器的命令。这些不在本功能范围内。若命令写入了未被观察到的路径，文件可能不会出现在清单中，插件不会靠猜测删除。
-- **Shell 覆盖范围比文件工具窄。** 使用的原生 DSH 工作区摘要只观察 Git 可见变更。在非 Git 工作区中由 shell、脚本或绕过文件意图 Hook 和原生 Git 摘要的第三方工具创建的文件，可能不会作为文件记录。“未来的普通 DSH 文件工具写入”证据最强；对话框也明确说明列表来自已记录活动，不承诺全知全能。
-- **已归档的旧对话只有历史证据。** 本插件没有捕获它们的原版文件，也无法可靠重建 DSH 没有以文件工具结果保留下来的 shell 副作用。
-- **仅移除普通文件和符号链接。** 目录或被追踪到的受保护路径不会递归删除；删除文件后留下的空目录不会自动移除。工作区根目录、主目录/DSH 根、profile 安装位置和 DSH 安装位置都是受保护边界。
-- **依赖此 DSH 版本的原生接口。** 本版本在 DSH `0.3.0-rc.4` 上验证，使用 `webServer`、`workspaceRegistry`、`sessionPersistence`、`agents`，以及可选的 `sessionQuery`、`workspaceChanges`、`schedule`、`storageDomain`、`pluginManager`，并用防御式集成 Shim 捕获 AgentRegistry 创建的句柄，以便在删文件前释放仍在内存中的已归档 Agent。升级 DSH 后应重新检查这些接缝。
-- **已驻留 Agent 可能需要一次重启。** 如果会话在安装、启用或重载本插件版本之前已经存活，可能没有捕获到用于关闭的句柄；删除会以本地化提示拒绝，并只要求重启 DSH 一次。预览仍是只读的，普通冷会话不需要重启。测试中确实出现过这种正常拒绝，所有文件和记录均保持不变。
-- **清理器自身的删除是分阶段进行的。** 移除其他被选插件通过 `pluginManager.removeBundle`，之后删除由对话编写的本地源码目录。若明确勾选清理器自身，它会写入待移除标记并在答复后安排注销；DSH 卸载插件后，清理器再移除自己的目录与私有数据。如果当次无法释放，下次启动会重试。在此之前清理器仍保持安装；默认不勾选则绝不会删除它。
-- **共享数据受保护，不静默级联。** 仍存活或正在执行的子会话会被禁用；正在执行的任务会被禁用；仍被其他存活对话引用的附件会保留。如果共享附件所属的子会话被取消勾选，而附件本身被选中，Host 会在最终删除前按实际子会话选择重新核对引用，保留共享对象并报告警告，而不是破坏其他会话。
-- **部分失败会明确报告。** 只有会话记录可以清除后才返回 HTTP 成功。已缺失或变化的项目通过 `skipped` 警告报告，而不会让会话永远无法删除。若在清除记录前发生真实文件系统、恢复或附件错误，归档会话会保留以便重试；已经移除的项目不会再次出现在下一次清单中。超时或连接中断会刷新列表并明确提示删除可能已经完成；对已移除项目的重试是幂等的。
-- 不注册模型可调用的删除工具。删除只通过浏览器界面调用的同源、需要认证的 Host 路由完成。
-- 关闭这个 bundle 会移除菜单、遮罩层和路由，但不会撤销已完成的删除，也不会删除无关数据。其私有观察目录是一次性的运行数据。
+### 始终删除 / 可选删除
 
-### 实现结构
+成功退休会话时总会移除其持久日志及 DSH 会话目录、投影缓存行、工作区和归档登记，以及该会话私有的观察账本与快照。即使没有选择可选项目也会删除会话本身。
 
-- `index.js`：需要认证的同源单会话路由与 `/archived`、`/bulk-inventory`、`/delete-bulk` 批量路由、Agent 句柄释放、生命周期准入检查、会话记录清理、任务与插件编排、清理器分阶段自移除、失效归档引用修复。
-- `lib/ledger.js`：私有日志、文件指纹、带大小上限的原版快照、原生工作区摘要合并。
-- `lib/mine.js`：只读 zstd JSONL 解码回退、精确会话观察、对话历史结果分析、附件提取。
-- `lib/refindex.js`：后台附件引用索引、日志大小/时间校验、增量预热与原子持久化；请求未命中时只保留附件，绝不以未完成的索引推断专用性。
-- `lib/inventory.js`：证据合并、所有已注册工作区范围、插件/任务/子会话/附件发现、快速归档目录、批量合并清单、选择 ID、当前指纹复核、文件与恢复及附件操作。
-- `client.js`：无额外依赖的本地化单会话与批量核对界面，包括批量选择器搜索、三态复选框、焦点陷阱与有意恢复焦点、不误报的 timeout 文案、可关闭通知，以及菜单样式优化。
+可选项目仍按新建文件、工作区之外、需要核对、修改过的原有文件、子代理/子会话、定时任务、附件、插件分组。新普通文件与已证明专用的附件可默认勾选；工作区之外、之后又被更改、共享附件、正在执行的任务及所有插件默认不选或禁用。恢复是显式选择，修改过的原有文件不会整文件自动删除。附件仅在没有其他保留会话引用时移除；文件附件同时处理名称别名与规范对象。子会话使用相同生命周期与指纹准入。正在执行的任务只禁用。
 
-### 验证情况
+浏览器只提交不透明 ID；Host 从不信任浏览器提供的路径。未知/过时 ID 被忽略。驻留会话需要插件捕获到释放句柄；未捕获时返回 `SESSION_LIVE`，只要求重启一次，预览仍只读。
 
-本包不附带自动化测试套件。1.1.0 用一次性实时与冷会话验证了逐项选择、多选、全选、清除选择、Escape 取消且恢复焦点、驻留会话被拒绝且零改动、选择性删除、恢复原版、保留未选文件，以及会话日志、缓存、工作区登记、归档记录和私有日志的移除。
+### 重要限制
 
-1.2.0 在当前 DSH 实例中进一步验证：后台一次性索引 225 份、约 745 MiB 压缩日志用时约 33 秒，随后再次为 9 个存档会话生成合并清单在约 5 秒内就绪；旧实现会在每次预览和确认时重复解压全部其他日志。实际使用新批量流程删除 9 个已归档的 review8787 会话后，归档数从 124 降到 115，工作区会话数同步减少 9，相关 9 个主日志、2 个子会话日志、投影缓存、被选中的新建脚本和专用附件均已移除；唯一保留的 8787 会话是未归档的活动对话。测试用的一次性数据均已清理。对已丢失日志的失效归档引用修复仍保留。
+- **不能恢复从未捕获的原版，也不能撤销外部影响。** 已发送邮件、上传数据、远程 API 修改、其他机器上的变化，以及未观察到的本地写入都不在本地清理器能力内。
+- 旧归档只有历史证据，没有其原版字节；Shell 的前/后元数据扫描也不是完整审计或文件监视器。
+- DSH 接缝随版本变化。本版在 `0.3.0-rc.4` 构建并验证，使用 `webServer`、`workspaceRegistry`、`sessionPersistence`、`agents` 和可选 `workspaceChanges`、`schedule`、`storageDomain`、`pluginManager`、`sessionQuery`、`credentials`。兼容性冒烟测试随包提供，但升级 DSH 后仍应重新检查。
+- 清理器自移除是分阶段的：写入 `pending-self-removal.json`，定时卸载后移除自己的目录和私有数据。其私有根之外不触碰；其他插件文件保留。
+- 部分失败会保留真实错误并让可重试的会话记录继续存在；已移除的可选项目下次不会重复出现。已移除目标的幂等重试计为完成而非新增删除。
+- 不注册模型可调用的删除工具；仅认证的同源浏览器路由可删除。关闭/移除 bundle 不会撤销已完成的删除。
+
+### 实现、测试与验证
+
+- `index.js`：同源认证路由、Agent 句柄与生命周期准入、实际删除与恢复、投影/搜索核对、自移除。
+- `lib/inventory.js`：证据合并、工作区范围、去重清单、指纹、文件/目录/附件操作、Shell 有界扫描。
+- `lib/jobs.js`：原子持久任务清单、顺序后台队列、状态、重启恢复、每目标结果与记账。
+- `lib/refindex.js` + `lib/mine.js`：v2 增量帧扫描、暂停/恢复、进度、不完整尾帧保护、逻辑日志读取。
+- `lib/policy.js` + `lib/ledger.js`：策略与敏感排除、明文/凭据密钥加密快照、过期与账本。
+- `client.js`：本地化单会话与工作区批量界面、任务轮询/恢复、索引进度与控制、快照设置、日期/标记筛选与范围选择。
+- `test/*.test.js`：15 个 `node:test` 用例，覆盖策略/加密/过期、增量帧与不完整索引、生成目录、工作区边界、跨会话去重、恢复冲突、删除会计与幂等、自移除、队列失败区分、持久中断恢复、派生索引警告和发布元数据/接口契约。`npm test` 不需要第三方依赖；`.github/workflows/ci.yml` 在 Node 24 上运行校验并检查打包内容/版本。
+
+1.3.0 在当前 DSH 实例刷新后实际打开 QWP复审-workspace 的批量窗口：显示该工作区 17 个已归档会话（全局注册表当时 112 个，未混入其他工作区），索引为“就绪 · 已检查 218 份日志”，筛选、范围选择、快照折叠区及工作区范围标签正常渲染。完整删除/恢复/失败/重启和去重语义由一次性测试夹具验证；没有为发布验证删除任何真实用户会话。1.2.0 的 9 个真实归档清理记录仍见 GitHub `v1.2.0` Release：它们均已核对移除，未归档活动会话保留。
 
 ---
 
 <a id="en"></a>
 ## English
 
-An external plugin for DeepSeek Harness (DSH). It uses DSH's extension points and does not modify DSH itself. It adds **Delete archived session…** to an archived conversation's context menu, first shows a reviewable cleanup inventory, then permanently deletes the session and the related items you select.
+An external DeepSeek Harness (DSH) plugin. It uses public extension points without modifying DSH and adds **Delete archived session…** and **Batch delete archived sessions…** to archived conversations. Both show a review first, then permanently remove selected conversations and only the optional related items you explicitly choose. Requires DSH `0.3.0-rc.4`; UI and messages are localized in Chinese and English.
 
-Requires DSH `0.3.0-rc.4` (the version this bundle was built and tested against). The interface, error messages and plugin metadata are available in Chinese and English.
+### Installation (1.3.0)
 
-### Installation
-
-**From npm (recommended).** Install `dsh-archived-session-cleaner@1.2.0` from DSH's **Plugins** page, or have an Agent with plugin-management authority call `plugin_manager` with action `install_bundle` and target `dsh-archived-session-cleaner@1.2.0`. After installation, confirm that the bundle is enabled. Third-party plugins run in-process on your machine; install only sources you trust.
-
-**Directly from GitHub.** This DSH version also accepts Git dependency specs, for example:
+Install `dsh-archived-session-cleaner@1.3.0` from npm, or use that spec with DSH's plugin manager / `plugin_manager.install_bundle`. A pinned Git tag is also supported:
 
 ```text
-github:BeiMu-new/dsh-archived-session-cleaner#v1.2.0
+github:BeiMu-new/dsh-archived-session-cleaner#v1.3.0
 ```
 
-A full commit hash may replace the tag. For long-lived deployments, pinning a full commit is recommended; DSH's Git update facility only recognizes updates for full 40-character commit pins. The repository root is the bundle package directory and requires no build step or extra dependencies.
+Full commit pins are recommended for long-lived deployments. The repository root is the bundle; no build step is required. Plugins run in-process on your machine, so install only sources you trust. Version 1.2.0 remains available on npm and GitHub Releases for rollback.
 
-**From a local checkout.** Use the absolute path of the plugin directory in DSH's plugin manager, or give `install_bundle` that directory as its `target`. Installation applies to DSH's current profile; disabling or removing the bundle does not undo deletions already completed.
+### Workspace-scoped bulk cleanup (highest priority)
 
-### Use
+Choose **Batch delete archived sessions…** from an **archived row inside a workspace**. The picker lists only archived conversations that the registry accounts to that workspace and shows “Workspace scope: …”; there is no global cross-workspace picker. Review and background execution enforce the same boundary:
 
-1. Open **视图选项 → 全部对话（显示已归档）** or **仅显示已归档** to reveal archived conversations.
-2. Open the conversation's **…** menu and choose the red **删除已归档会话…**.
-3. Wait for the review dialog. It first lists what is always deleted with the session, then the optional groups:
-   - **New files:** recorded new files inside any registered DSH workspace. Checked initially.
-   - **Files outside DSH workspaces:** recorded new paths outside registered workspaces, shown with their full path and never checked initially.
-   - **Review needed:** files changed after the conversation wrote them, ambiguous Git observations, or protected items. Review before checking.
-   - **Existing files modified by this conversation:** never deleted wholesale. Where an original copy exists, checking **Restore** brings back the pre-conversation version; otherwise the file stays unchanged and is shown as protected.
-   - **Subagents and child conversations:** descendants of this conversation. Subagent conversations are checked initially; forks and other descendants are left for you to decide.
-   - **Scheduled tasks:** tasks involving this conversation. A task executing right now is disabled.
-   - **Attachments:** copies stored by DSH. Exclusively used copies are checked initially; shared copies still referenced by another surviving conversation are protected.
-   - **Plugins created or installed by this conversation:** listed separately and **never selected automatically**. A plugin is removed only when you explicitly check it. Leaving the cleaner itself unchecked keeps it installed.
-4. Each item has its own checkbox for arbitrary multi-selection. Use the tri-state group checkbox or **Select all** for all eligible optional items. **Clear selection** clears every checked item, including a plugin you manually checked. Every automatic selection path excludes plugins.
-5. Review the count on **Delete permanently (N selected)**, then confirm. With nothing optional selected it becomes **Delete permanently (session only)**. Before a request is in flight, **Cancel**, Escape, or clicking the mask closes the dialog without changing anything.
-6. On success, a green notice at the bottom right lists completed counts. It can be dismissed manually and also disappears after 12 seconds. Partial-success and warning notices stay until dismissed.
+- Listing requires `workspaceId`. The Host filters by canonical `workspaceRegistry.list()` IDs and `workspace.sessionIds`, never by a spoofable title or path.
+- Any session outside that workspace or not archived is rejected at review (`WORKSPACE_SCOPE`) instead of silently widening the list.
+- Job creation revalidates every target. Immediately before deleting each target the Host checks again that it is still archived and belongs to the job's workspace; otherwise that target fails with `WORKSPACE_SCOPE` and nothing in another workspace is touched.
 
-### Bulk deletion
+Search matches title, workspace label or ID suffix. Activity filters cover last 7/30/90 days; quick signals cover “with tracked artifacts” and “with review flags”, derived from tracked entries and contested/pending fingerprints or expired snapshots in the cleaner's own ledger, not from a complete inventory scan. Range selection adds positions in the displayed filtered list. Rows also show short ID, date, and signal tags.
 
-Choose **Batch delete archived sessions…** from any archived conversation's context menu. The picker lists only archived conversations and can filter by title, workspace or session ID suffix. Select any combination, or use Select all for the currently filtered results. After choosing the conversations, the Host builds one merged optional-item review grouped into created files, modified existing files, child sessions, tasks, attachments and plugins. The same rules apply: new files are checked initially, modified existing files offer only opt-in restore, outside-workspace items and plugins are unchecked, and plugins can never be auto-selected by a group or by Select all.
+### Durable bulk jobs
 
-Final confirmation sends one bulk request. The Host works one session at a time and revalidates selections against that session's fresh state before deleting it; one failure neither rolls back nor skips the others. The notice reports completed sessions and any failed, skipped or warning counts. Partial-completion warnings stay until dismissed.
+Final confirmation submits a create request, not the deletion work. The Host atomically persists `<DSH_HOME>/archived-session-cleaner/jobs/<uuid>.json` and returns promptly; a background worker processes sessions sequentially. Each target is `queued`, `processing`, `completed`, or `failed`; overall status is `queued`, `running`, `completed`, `completed_with_warnings`, or `failed`. The dialog shows workspace, overall status, counts, and every target's title, selected-action count, status and error codes or warnings.
 
-### Performance and attachment index
+Closing the dialog, refreshing the page, or restarting DSH does not lose the queue. Reopening this workspace's bulk window discovers an active job and resumes progress; **Continue in background** hides it without stopping it. On startup a target left in `processing` is requeued. Retirement is idempotent: a repeat after the record was removed returns `alreadyDeleted` without inflating counts. A failed target does not skip later targets. Definite failures remain recorded; only an interrupted current target is retried automatically. Terminal jobs remain visible for about seven days and are pruned at startup.
 
-Version 1.2.0 fixes the previous behavior where every preview decompressed all other session logs to check attachment sharing. The background index stores only attachment digests mentioned by each log, not copies of conversation content. Entries are reused while the log's path, size and modification time are unchanged and persisted under `<DSH_HOME>/archived-session-cleaner/attachment-references.json`. After plugin activation, indexing warms incrementally in the background, smallest logs first, yielding to the event loop between compressed-frame batches. Preview and delete requests only consult the existing index and never wait for a fresh full-corpus scan.
+The Host rebuilds each session's plan and executes only opaque, still-enabled IDs. Fingerprints are checked again per file; a generated folder rechecks its complete digest; attachment cleanup observes actual existence. **Cross-session deduplication** in a job:
 
-If another log has not yet been indexed, affected attachments are marked as checking and kept — they are never mistaken for exclusive data. Reopen the dialog after indexing finishes to check again. Archived conversations are also read directly from their durable local logs instead of first performing a full DSH replay validation. Log decompression, transcript analysis, artifact cleanup and attachment-reference indexing are separate concerns: ordinary file cleanup never depends on the attachment index being complete.
+- One path appears once in a combined review and shows how many selected sessions share it; conservative default-selection rules still apply.
+- One attachment or task appears once. All selected referring sessions cooperate so the attachment is physically removed only once; a target that finds it already gone is not a failure or an extra deletion. If any referencing session survives, the attachment stays protected.
+- One plugin appears once and is handled by a single primary target. Plugins are never auto-selected.
+- Multiple distinct original-version candidates for one modified file, or conflicting remove/restore actions across selected sessions, disable the whole entry with a single `RESTORE_CONFLICT`. Use single-session review to choose deliberately; bulk never overwrites it.
 
-### Always removed
+Ordinary unshared item accounting is unchanged. Shared objects are not counted repeatedly, and an object already removed by another selected session is not reported as a confusing changed-item warning.
 
-On a successful operation:
+### Incremental attachment index with visible progress
 
-- The conversation log and other files in the session's DSH-owned directory.
-- Its projection cache record and DSH workspace/archive bookkeeping.
-- Its private cleanup journal and the original-version file snapshots captured for it.
+Cache entries are v2 and store the **compressed-frame byte boundary** already consumed (`offset`), cumulative attachment digests, and whether a complete scan reached EOF. Startup warm-up and growing live logs read only bytes after that boundary and decode complete appended frames. A partial trailing frame during an append is never consumed: the boundary stays before it, a newer disk identity does not match, and affected attachments remain “checking” and protected until a later lookup or growth completes the scan from that same boundary.
 
-### Optional removal or restoration
+The bulk dialog shows a progress bar, checked/total logs, pending work and the number of logs with incomplete trailing frames. Scanning yields to the event loop every 24 frames. **Pause indexing / Resume indexing** stops and resumes at a frame boundary. This is cooperative work on the Host loop, not a Worker thread.
 
-Only when selected by default or explicitly checked:
+### Snapshot policy
 
-- Files recorded as newly created by the conversation inside any registered DSH workspace, excluding protected paths and files changed again later.
-- Files you explicitly check in the outside-workspaces or review-needed groups.
-- DSH attachment objects referenced only by this conversation. For a file attachment, both its display-name alias and canonical content object are removed. Shared copies are always kept.
-- Checked subagent or child conversations, whose DSH files and records are removed with the same safety checks.
-- Checked scheduled tasks. Deletion removes future delivery and task history; an already executing task is disabled rather than forcibly interrupted.
-- Explicitly checked installed plugins, through DSH's profile plugin manager. If the plugin has a local source directory belonging to it, that directory is removed after unregistration. Removing the cleaner itself is staged; see below.
+Backwards-compatible defaults still capture an original before a file tool first modifies an existing regular file. Expand **Snapshot and indexing settings** in the bulk dialog to configure:
 
-### Modified existing files and restore
+- keep pre-change snapshots (off stops new captures; old snapshots still follow expiry);
+- per-file MiB and per-session total MiB limits (defaults 32 and 256);
+- expiry days for abandoned snapshots (default 30). A ledger not updated within the cutoff loses its snapshot directory while its observation ledger stays explanatory. Expiry runs after startup/settings changes and every six hours;
+- sensitive filename/path patterns (defaults include `.env`, `*.pem`, `*.key`, `.ssh`, `.aws`, `.npmrc`, `.git-credentials`, …). A matching basename or path segment is never captured;
+- optional encrypted snapshots using AES-256-GCM. Each installation generates a random 32-byte key stored as an opaque grant in DSH Credentials (`archived-session-cleaner/snapshot-key-v1`), not in settings or a workspace. If the credentials service is unavailable the checkbox is disabled and new captures are safely skipped, never written as plaintext. This protects snapshot files at rest; its strength still depends on the local DSH Credentials store.
 
-The cleaner never automatically deletes a whole preexisting file. For future conversations, before a file tool's first modification of an existing regular file, the Host copies the original bytes into a private snapshot for that session: up to 32 MiB per file and 256 MiB total per session. Restore is offered only if the snapshot exists and the current file still matches the last state recorded by that conversation. Checking restore replaces the current contents with the original bytes. It is unchecked by default and is never auto-selected along with other files.
+Old plaintext snapshots stay in their original format; only new captures are encrypted after opting in. Restore reads the format recorded in the ledger. Restore is still offered only when the snapshot exists and the current fingerprint matches the last observation, and remains unchecked. Never-captured, excluded, oversized, expired or subsequently changed originals cannot be restored; deletion still works but does not pretend to undo them.
 
-If the file was changed again later, deleted during the conversation, too large, or its original could not be captured, restore is unavailable and the item is shown as protected. Already archived older conversations have no such original snapshots, so their existing files appear as kept without offering a misleading restore. If delete or restore is interrupted, the private snapshot stays until the operation can be retried. On success all snapshots for that session are deleted; there is no hidden backup.
+### Broader best-effort discovery
 
-### Where the evidence comes from
+File-tool intent tracking and native DSH Git workspace summaries remain. While enabled, the plugin also takes bounded pre/post workspace metadata scans around shell tools (names containing bash/pwsh/powershell/shell/terminal): default limits are 12,000 entries and 1.8 seconds, `.git` is skipped, symlinks are not followed, and file contents are never read. Exhausting a budget skips that observation and never blocks dispatch.
 
-The Host builds one inventory from two kinds of evidence and regenerates it at confirmation time to revalidate every ID submitted by the browser:
+- New regular files found by comparison become tracked creation evidence. Existing files changed by a shell have metadata only, so they are reported as modified and kept, with no restore.
+- **Newly created directories** are separate “generated folder” items, unchecked by default. They become selectable for recursive removal only after a complete subtree digest (all descendant names/types/size/mtime/ctime/mode) matches the observation. A late file, rewrite, or any uncertainty disables them as changed later.
+- Only effects visible when the tool returns are observed. Background jobs, processes continuing after return, outside-workspace writes, ignored `.git` internals, trees beyond budget and entirely unobserved writes can be absent. This is supplementary evidence, not omniscient monitoring, and never reverses external effects.
 
-- **Tracked future activity.** While enabled, the Host observes the filesystem write/edit/delete intents used by DSH file tools and DSH's native per-turn workspace summary. Direct file-tool writes are classified as new or existing from the state immediately before the operation; Git-visible shell changes can be folded in from the native summary. New observations are stored under `<DSH_HOME>/archived-session-cleaner/`; original snapshots live in that private directory too and are never placed in your workspaces.
-- **Recorded history.** For already archived conversations the Host only reads the durable log without activating the session. It uses explicit recorded outcomes: `Created file` / `Updated file` from file tools, successful `edit` results, and `apply_patch` A/M/D statuses. These become usable “from history” evidence. It also reads recorded attachment references and evidence of successful tool-driven plugin installation.
-- **DSH-owned relations.** Child sessions come from durable headers (`parentSession`). Scheduled tasks come from the live schedule catalog (`involvedSessionIds`). Installed plugins come from profile dependencies and bundle registration.
+### Derived-index verification
 
-The browser submits only opaque IDs. The Host never trusts paths supplied by the browser: it rebuilds the inventory, ignores unknown or disabled IDs, and performs only actions still present in the fresh plan. A file ID includes its current fingerprint, so a file changed between preview and confirmation is no longer the selected item and is left alone. Unchecked files, protected files, shared attachments and unrelated profile data are never removed.
+After deleting durable session data and the projection cache row, and detaching workspace/archive bookkeeping, the Host attempts to verify derived state:
 
-### Important limits and safety notes
+- if projection storage exposes `get`, it reads the target back and requires absence;
+- if this runtime has `sessionQuery.searchSessions`, it makes one tiny search to drive DSH's built-in lazy SQLite reconciliation, which removes rows whose source disappeared. It never edits the database directly;
+- status is saved per target: `reconciled`, `not-present`, `pending`, `verified`, `unverified`, etc. A still-pending or failed search, timeout, or unreadable projection adds `RECONCILIATION_PENDING`, and the overall job becomes “completed with warnings”. The plugin never claims verification it could not perform.
 
-- **Best effort, not a universal undo.** No local cleaner can reverse external effects such as sent email, uploaded data, remote API changes or commands that changed another machine. Those are outside this feature. If a command wrote files at paths that were not observed, they may be absent from the inventory; the plugin does not guess and delete them.
-- **Shell coverage is narrower than file-tool coverage.** The native DSH workspace summary used here observes only Git-visible changes. Files created by shells, scripts or third-party tools in non-Git workspaces that bypass both file-intent hooks and native Git summaries may not be recorded as files. A future ordinary DSH file-tool write has the strongest evidence. The dialog says the list comes from recorded activity and does not promise omniscience.
-- **Already archived older conversations have only historical evidence.** This plugin did not capture their original file versions and cannot reliably reconstruct shell side effects that DSH did not retain as file-tool results.
-- **Only regular files and symbolic links are removed.** Directories or tracked protected paths are never recursively deleted; empty directories left after removing files are not cleaned up. Workspace roots, home/DSH roots, profile installation and the DSH installation are protected boundaries.
-- **Native seams are version-specific.** Verified on DSH `0.3.0-rc.4`. The bundle uses `webServer`, `workspaceRegistry`, `sessionPersistence`, `agents`, and optional `sessionQuery`, `workspaceChanges`, `schedule`, `storageDomain`, `pluginManager`, plus a defensive integration shim that captures AgentRegistry handles so a resident archived Agent can be released before file removal. Recheck these seams after upgrading DSH.
-- **Resident Agents may need one restart.** A session already live before this plugin version was installed, enabled or reloaded might not have a captured disposal handle. Deletion is refused with a localized message requesting one DSH restart. Preview remains read-only, and ordinary cold sessions need no restart. This normal refusal occurred during testing and left all files and records untouched.
-- **Removing the cleaner itself is staged.** Other selected plugins are removed with `pluginManager.removeBundle`, followed by deleting local source directories authored by the conversation. If the cleaner itself is explicitly checked, it writes a pending-removal marker and schedules unregistration after replying. DSH unloads the plugin, then the cleaner removes its own directory and private data. If releasing it in that run fails, the next start retries. Until that succeeds the cleaner stays installed; leaving it unchecked, the default, never removes it.
-- **Shared data is protected, not silently cascaded.** A still-live or executing child session is disabled; an executing task is disabled; attachments still referenced by another surviving conversation are kept. If a child sharing an attachment is unchecked while the attachment itself is selected, the Host rechecks references using the final child selection, keeps the shared object and reports a warning rather than breaking another conversation.
-- **Partial failures are reported explicitly.** HTTP success is returned only after the session record can be removed. Missing or changed items are reported through `skipped` warnings instead of blocking session deletion forever. A real filesystem, restore or attachment error before retirement leaves the archived session in place for retry; already removed items do not appear in the next inventory. Timeouts or interrupted connections refresh the list and explicitly state that deletion may have completed; retrying removed items is idempotent.
-- No model-callable deletion tool is registered. Deletion runs only through same-origin, authenticated Host routes called by the browser UI.
-- Turning this bundle off removes its menu, overlay and routes, but does not undo completed deletions or delete unrelated data. Its private observation directory is disposable runtime data.
+### Always vs optional
 
-### Implementation map
+Successful retirement always removes the durable log and its DSH session directory, projection cache row, workspace/archive registration, and that session's private ledger and snapshots. The conversation itself is deleted even if no optional item is selected.
 
-- `index.js`: authenticated same-origin single-session routes plus `/archived`, `/bulk-inventory` and `/delete-bulk`, Agent handle disposal, lifecycle admission checks, session record retirement, task and plugin orchestration, staged cleaner self-removal, and stale archive-reference reconciliation.
-- `lib/ledger.js`: private journal, file fingerprints, bounded original snapshots, folding native workspace summaries.
-- `lib/mine.js`: read-only zstd JSONL decoder fallback, exact session observation, conversation-history outcome analysis, attachment extraction.
-- `lib/refindex.js`: background attachment-reference index, log size/mtime validation, incremental warm-up with atomic persistence; an index miss keeps attachments instead of treating them as exclusive.
-- `lib/inventory.js`: evidence merge, scope across all registered workspaces, plugin/task/child/attachment discovery, fast archive catalog, merged bulk inventory, selection IDs, current-fingerprint revalidation, file/restore/attachment operations.
-- `client.js`: dependency-free localized single and bulk review interfaces, including the searchable bulk picker, tri-state checkboxes, focus trap and deliberate focus restoration, unambiguous timeout wording, dismissible notices, and menu styling polish.
+Optional groups remain created files, outside-workspace files, review-needed items, modified existing files, subagents/children, scheduled tasks, attachments, and plugins. New regular files and proven exclusive attachments may be checked initially; outside paths, changed-later items, shared attachments, running tasks and every plugin are unchecked or disabled. Restore is explicit and a modified existing file is never deleted wholesale. Attachments are removed only when no other surviving session references them; file attachments include display-name aliases and canonical objects. Child sessions use the same lifecycle and fingerprint admission. Running tasks are only disabled.
 
-### Verification
+The browser submits opaque IDs only; the Host never trusts browser paths. Unknown/stale IDs are ignored. A resident session needs a disposal handle captured by this plugin; if it was live before the plugin was loaded, deletion returns `SESSION_LIVE` asking for one restart, while preview remains read-only.
 
-No automated test suite is shipped. Version 1.1.0 was exercised against disposable live and cold sessions: individual selection, arbitrary multi-selection, select all, clear selection, Escape cancellation with focus restored, refusal of a resident session with zero changes, selective deletion, original-version restore, preservation of unselected files, and removal of session log, cache, workspace accounting, archive entry and private journal.
+### Important limits
 
-Version 1.2.0 was additionally verified in the current DSH instance. The one-time background index processed 225 logs, about 745 MiB compressed, in roughly 33 seconds. A repeated merged review for nine archived sessions was then ready within about five seconds; the old implementation re-decompressed every other log for each preview and confirmation. Using the actual bulk workflow deleted nine archived review8787 conversations: the archive count dropped from 124 to 115, workspace membership dropped by nine, and the nine main logs, two child-session logs, projection caches, the selected newly created script and selected exclusive attachments were removed. The only remaining matching 8787 conversation is an unarchived active chat. Disposable test data was cleaned up, and reconciliation for stale archive references remains available.
+- **No restore for never-captured originals and no undo for external effects.** Sent email, uploaded data, remote API changes, another machine's state and unobserved local writes are outside a local cleaner.
+- Old archives have historical evidence only, without original bytes. Shell pre/post metadata is not a complete audit or filesystem monitor.
+- DSH seams are version-specific. Built and verified on `0.3.0-rc.4`, using `webServer`, `workspaceRegistry`, `sessionPersistence`, `agents` and optional `workspaceChanges`, `schedule`, `storageDomain`, `pluginManager`, `sessionQuery`, `credentials`. Compatibility smoke tests ship with the package, but recheck after every DSH upgrade.
+- Self-removal is staged: write `pending-self-removal.json`, unregister on a timer, then erase only the cleaner's directory and private root. Files of other plugins remain.
+- Partial failures are explicit. Real errors leave retryable records in place; optional items already removed do not return in a later plan. Idempotent retired-session retries count as completed, not as new deletions.
+- No model-callable deletion tool is registered; only authenticated same-origin browser routes delete. Disabling/removing the bundle does not undo completed deletions.
+
+### Implementation, tests and verification
+
+- `index.js`: authenticated same-origin routes, Agent handles and lifecycle admission, deletion/restore, projection/search verification, self-removal.
+- `lib/inventory.js`: evidence merge, workspace scope, deduplicated inventory, fingerprints, file/folder/attachment operations, bounded shell scans.
+- `lib/jobs.js`: atomic durable manifests, sequential background queue, statuses, restart recovery, per-target accounting.
+- `lib/refindex.js` + `lib/mine.js`: v2 incremental frame scanning, pause/resume, progress, incomplete-tail protection, logical log reads.
+- `lib/policy.js` + `lib/ledger.js`: policy/sensitive exclusions, plaintext or credentials-key encrypted snapshots, expiry and ledger.
+- `client.js`: localized single and workspace-batch UI, job polling/resume, index progress/control, snapshot settings, date/signal filters, range selection.
+- `test/*.test.js`: 15 dependency-free `node:test` cases covering policy/encryption/expiry, incremental frames and incomplete indexes, generated folders, workspace boundary, cross-session dedupe, restore conflicts, deletion accounting/idempotency, self-removal, queue failure distinction, durable interrupted-job recovery, derived-index warnings, and release metadata/API contracts. `.github/workflows/ci.yml` runs validation on Node 24 and checks package contents/version.
+
+Version 1.3.0 was opened live in the current DSH instance after a refresh: the QWP复审-workspace picker showed that workspace's 17 archived conversations (112 were in the global registry at the time, none from other workspaces mixed in), the index reported ready with 218 logs checked, and the scope tag, filters, range selection, snapshot disclosure and progress bar rendered correctly. Full deletion, restore, failure, restart and dedupe semantics were exercised with disposable fixtures; no real user conversation was deleted for release verification. Version 1.2.0's earlier authorized cleanup removed nine real archived review8787 conversations as recorded in its release; the unarchived active one was kept.

@@ -17,6 +17,8 @@ import {
   ArtifactTracker, createInventoryHost, InventoryError, removeFileChecked,
   restoreOriginal, removeAttachmentChecked,
 } from './lib/inventory.js'
+import { SnapshotSettings, SnapshotKeyProvider } from './lib/policy.js'
+import { DurableBulkJobs } from './lib/jobs.js'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'archived-session-cleaner'
@@ -30,6 +32,12 @@ export const INVENTORY_ROUTE = '/archived-session-cleaner/inventory'
 export const ARCHIVED_ROUTE = '/archived-session-cleaner/archived'
 export const BULK_INVENTORY_ROUTE = '/archived-session-cleaner/bulk-inventory'
 export const BULK_DELETE_ROUTE = '/archived-session-cleaner/delete-bulk'
+export const JOBS_START_ROUTE = '/archived-session-cleaner/jobs-start'
+export const JOBS_STATUS_ROUTE = '/archived-session-cleaner/jobs-status'
+export const JOBS_LIST_ROUTE = '/archived-session-cleaner/jobs-list'
+export const INDEX_STATUS_ROUTE = '/archived-session-cleaner/index-status'
+export const INDEX_CONTROL_ROUTE = '/archived-session-cleaner/index-control'
+export const SETTINGS_ROUTE = '/archived-session-cleaner/settings'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 const MAX_SESSION_ID_LENGTH = 512
@@ -90,6 +98,21 @@ function parseSessionId(value) {
     throw new DeleteError(400, 'INVALID_SESSION_ID', 'sessionId must be a non-empty string.')
   }
   return value
+}
+
+function normalizeSelections(value, allowedIds) {
+  if (value === undefined) return {}
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new DeleteError(400, 'INVALID_SELECTION', 'selections must map session identifiers to selected item IDs.')
+  const result = {}
+  let total = 0
+  for (const [sessionId, ids] of Object.entries(value)) {
+    if (!allowedIds.has(sessionId) || !Array.isArray(ids)) throw new DeleteError(400, 'INVALID_SELECTION', 'selections contains an unknown session or a non-array value.')
+    if (!ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)) throw new DeleteError(400, 'INVALID_SELECTION', 'Selected item identifiers must be short strings.')
+    result[sessionId] = [...new Set(ids)].slice(0, 20000)
+    total += result[sessionId].length
+    if (total > 100000) throw new DeleteError(413, 'SELECTION_TOO_LARGE', 'The combined optional-item selection is too large.')
+  }
+  return result
 }
 
 /** Whether `child` is a strict descendant of `root`. */
@@ -235,7 +258,7 @@ class AgentHandleTracker {
  * Session's own record. A partial artifact failure leaves the Session record
  * in place so the preview can be reopened and the remaining work retried.
  */
-class ArchivedSessionDeletion {
+export class ArchivedSessionDeletion {
   constructor(ctx, ledger, hostPromise) {
     this.ctx = ctx
     this.ledger = ledger
@@ -247,10 +270,10 @@ class ArchivedSessionDeletion {
 
   dispose() { this.handles.uninstall() }
 
-  delete(sessionId, selectedIds) {
+  delete(sessionId, selectedIds, workspaceId, coSelected) {
     const existing = this.inflight.get(sessionId)
     if (existing !== undefined) return existing
-    const task = this.run(sessionId, selectedIds).finally(() => { this.inflight.delete(sessionId) })
+    const task = this.run(sessionId, selectedIds, workspaceId, coSelected).finally(() => { this.inflight.delete(sessionId) })
     this.inflight.set(sessionId, task)
     return task
   }
@@ -329,7 +352,7 @@ class ArchivedSessionDeletion {
   }
 
   async retireRecord(prepared) {
-    if (prepared.alreadyGone === true) return
+    if (prepared.alreadyGone === true) return undefined
     const ctx = this.ctx
     const sessionId = prepared.sessionId
     await this.clearProjectionCache(sessionId)
@@ -348,6 +371,7 @@ class ArchivedSessionDeletion {
       ctx.logger.error(`archived-session-cleaner: record cleanup failed for "${sessionId}": ${errorText(error)}`)
       throw new DeleteError(500, 'RECORD_CLEANUP_FAILED', 'The saved files were deleted, but cleaning up the session list failed. Try again to finish.')
     }
+    return { reconciliation: await this.verifyDerived(sessionId) }
   }
 
   async clearProjectionCache(sessionId) {
@@ -359,12 +383,44 @@ class ArchivedSessionDeletion {
     }
   }
 
+  /**
+   * Ask each derived index to reconcile after the durable source is gone.
+   * DSH's SQLite search reconciles lazily before every search; calling it
+   * here makes that happen immediately. Failure is reported as pending, never
+   * as successful cleanup, and never triggers unsafe direct database edits.
+   */
+  async verifyDerived(sessionId) {
+    let projection = 'not-present'
+    const table = this.ctx.get('storageDomain')?.get('session_projcache')?.table?.('sessions')
+    if (table !== undefined) {
+      if (typeof table.get === 'function') {
+        try { projection = (await table.get(sessionId)) == null ? 'verified' : 'pending' }
+        catch { projection = 'unverified' }
+      } else projection = 'unverified'
+    }
+    let search = 'not-present'
+    const query = this.ctx.get('sessionQuery')
+    if (query !== undefined && typeof query.searchSessions === 'function') {
+      search = 'pending'
+      let timer
+      try {
+        await Promise.race([
+          query.searchSessions({ query: '', limit: 1 }),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('reconciliation timeout')), 15000); timer.unref?.() }),
+        ])
+        search = 'reconciled'
+      } catch { search = 'pending' }
+      finally { if (timer !== undefined) clearTimeout(timer) }
+    }
+    return { projection, search, checkedAt: Date.now() }
+  }
+
   async deleteTask(taskId) {
     const service = this.ctx.get('schedule')
     if (service === undefined || typeof service.edit !== 'function') return { removed: false, code: 'SCHEDULE_UNAVAILABLE' }
     try {
       const result = await service.edit({ id: taskId, action: 'delete' })
-      return { removed: result?.deleted === true || result?.code === 'schedule_not_found', code: result?.code }
+      return { removed: result?.deleted === true, alreadyMissing: result?.code === 'schedule_not_found', code: result?.code }
     } catch (error) {
       this.ctx.logger.warn?.(`archived-session-cleaner: task cleanup failed for ${taskId}: ${errorText(error)}`)
       return { removed: false, code: 'TASK_CLEANUP_FAILED' }
@@ -452,19 +508,26 @@ class ArchivedSessionDeletion {
     }
   }
 
-  async run(sessionId, selectedIds) {
+  async run(sessionId, selectedIds, workspaceId, coSelected) {
     const ctx = this.ctx
     const registry = ctx.workspaceRegistry
     const persistence = ctx.sessionPersistence
     const archived = registry.archivedSessionIds.includes(sessionId)
+    const removed = { files: 0, folders: 0, restores: 0, children: 0, tasks: 0, attachments: 0, plugins: 0 }
+    if (workspaceId !== undefined) {
+      const workspace = registry.list().find(candidate => candidate.id === workspaceId)
+      if (workspace === undefined || !Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId) || !archived) {
+        throw new DeleteError(403, 'WORKSPACE_SCOPE', 'This session no longer belongs to the workspace that started the cleanup job.')
+      }
+    }
     let initial = await persistence.stat(sessionId)
     if (!archived) {
-      if (initial === undefined && ctx.get('sessions')?.get(sessionId) === undefined && ctx.get('agents')?.get(sessionId) === undefined) return { sessionId, alreadyDeleted: true }
+      if (initial === undefined && ctx.get('sessions')?.get(sessionId) === undefined && ctx.get('agents')?.get(sessionId) === undefined) return { sessionId, alreadyDeleted: true, removed, skipped: [], warnings: [], pendingRestart: false }
       throw new DeleteError(409, 'NOT_ARCHIVED', 'Only archived sessions can be deleted. Archive this session first.')
     }
 
     const host = await this.hostPromise
-    const built = await host.build(sessionId)
+    const built = await host.build(sessionId, 'en', { coSelected: coSelected instanceof Set ? coSelected : new Set() })
     const ids = [...new Set((Array.isArray(selectedIds) ? selectedIds : []).filter(id => typeof id === 'string' && id.length <= 128))].slice(0, 20000)
     const chosen = []
     let unmatched = 0
@@ -474,9 +537,8 @@ class ArchivedSessionDeletion {
       else unmatched += 1
     }
     const warnings = []
-    if (unmatched > 0) warnings.push('SELECTION_OUTDATED')
+    if (unmatched > 0 && workspaceId === undefined) warnings.push('SELECTION_OUTDATED')
     const skipped = []
-    const removed = { files: 0, restores: 0, children: 0, tasks: 0, attachments: 0, plugins: 0 }
 
     // Preflight lifecycle before changing any selected item.
     const rootPrepared = await this.prepare(sessionId, false, initial)
@@ -493,14 +555,14 @@ class ArchivedSessionDeletion {
     for (const entry of chosen.filter(value => value.kind === 'task')) {
       const result = await this.deleteTask(entry.taskId)
       if (result.removed) removed.tasks += 1
-      else skipped.push({ id: entry.item.id, code: result.code ?? 'TASK_CLEANUP_FAILED' })
+      else if (!result.alreadyMissing) skipped.push({ id: entry.item.id, code: result.code ?? 'TASK_CLEANUP_FAILED' })
     }
 
-    for (const entry of chosen.filter(value => value.kind === 'file-delete' || value.kind === 'restore')) {
+    for (const entry of chosen.filter(value => value.kind === 'file-delete' || value.kind === 'dir-delete' || value.kind === 'restore')) {
       try {
-        if (entry.kind === 'file-delete') {
+        if (entry.kind === 'file-delete' || entry.kind === 'dir-delete') {
           const result = await removeFileChecked(entry, this.ledger.root, sessionId, this.ledger)
-          if (result.removed === true && result.missing !== true) removed.files += 1
+          if (result.removed === true && result.missing !== true) { if (entry.kind === 'dir-delete') removed.folders += 1; else removed.files += 1 }
           else if (result.removed !== true) skipped.push({ id: entry.item.id, code: result.code ?? 'FILE_CLEANUP_FAILED' })
         } else {
           const result = await restoreOriginal(entry, this.ledger)
@@ -521,7 +583,8 @@ class ArchivedSessionDeletion {
       }
       try {
         const result = await removeAttachmentChecked(entry.attachment, built.attachmentsRoot)
-        if (result.removed) removed.attachments += 1
+        if (result.removed && result.missing !== true) removed.attachments += 1
+        else if (result.removed && result.missing === true) { /* another selected session removed the shared copy */ }
         else skipped.push({ id: entry.item.id, code: result.code ?? 'ATTACHMENT_CLEANUP_FAILED' })
       } catch (error) {
         ctx.logger.error(`archived-session-cleaner: attachment cleanup failed: ${errorText(error)}`)
@@ -540,7 +603,9 @@ class ArchivedSessionDeletion {
         throw new DeleteError(500, 'CHILD_CLEANUP_FAILED', 'Could not finish deleting a related child conversation. Try again.', { cause: String(error) })
       }
     }
-    await this.retireRecord(rootPrepared)
+    const retired = await this.retireRecord(rootPrepared)
+    const reconciliation = retired?.reconciliation ?? await this.verifyDerived(sessionId)
+    if (['pending', 'unverified'].includes(reconciliation.projection) || ['pending', 'unavailable'].includes(reconciliation.search)) warnings.push('RECONCILIATION_PENDING')
     await this.ledger.purge(sessionId)
 
     let pendingRestart = false
@@ -556,7 +621,7 @@ class ArchivedSessionDeletion {
     }
     if (skipped.length > 0) warnings.push(...new Set(skipped.map(item => item.code)))
     ctx.logger.info(`archived-session-cleaner: deleted archived session "${sessionId}" with ${JSON.stringify(removed)} item(s)`)
-    return { sessionId, alreadyDeleted: false, removed, skipped, warnings, pendingRestart }
+    return { sessionId, alreadyDeleted: false, removed, skipped, warnings, pendingRestart, reconciliation }
   }
 }
 
@@ -571,21 +636,31 @@ function errorText(error) {
  */
 export function apply(ctx) {
   const home = resolve(process.env.DSH_HOME ?? join(homedir(), '.dsh'))
-  const ledger = new ArtifactLedger(home, ctx.logger)
+  const settingsRoot = join(home, 'archived-session-cleaner')
+  const settings = new SnapshotSettings(join(settingsRoot, 'settings.json'), ctx.logger)
+  const keyProvider = new SnapshotKeyProvider(ctx, ctx.logger)
+  const ledger = new ArtifactLedger(home, ctx.logger, { settings, keyProvider })
   const artifactTracker = new ArtifactTracker(ctx, ledger)
   artifactTracker.install()
   const hostPromise = createInventoryHost(ctx, ledger).then((host) => {
     host.attachTracker(artifactTracker)
+    host.startReferenceIndex()
+    void ledger.pruneExpired().catch(error => ctx.logger?.warn?.(`archived-session-cleaner: snapshot expiry skipped: ${String(error)}`))
     return host
   })
   const deletion = new ArchivedSessionDeletion(ctx, ledger, hostPromise)
+  const jobs = new DurableBulkJobs(ledger.root, (sessionId, selectedIds, workspaceId, coSelected) => deletion.delete(sessionId, selectedIds, workspaceId, coSelected), ctx.logger)
+  const expiryTimer = setInterval(() => { void ledger.pruneExpired().catch(error => ctx.logger?.warn?.(`archived-session-cleaner: snapshot expiry skipped: ${String(error)}`)) }, 6 * 60 * 60 * 1000)
+  expiryTimer.unref?.()
   ctx.effect(() => () => {
+    clearInterval(expiryTimer)
     artifactTracker.dispose()
     deletion.dispose()
+    jobs.close()
     void hostPromise.then(host => host.close()).catch(() => {})
   }, 'archived-session-cleaner.handles')
-  void deletion.resumePendingSelfRemoval()
-  void deletion.reconcileMissingArchives()
+  void jobs.init().then(() => deletion.resumePendingSelfRemoval()).catch(error => ctx.logger?.warn?.(`archived-session-cleaner: jobs could not start: ${String(error)}`))
+  void hostPromise.then(() => deletion.reconcileMissingArchives()).catch(error => ctx.logger?.warn?.(`archived-session-cleaner: archive reconciliation skipped: ${String(error)}`))
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
@@ -652,7 +727,7 @@ export function apply(ctx) {
       try {
         const body = await readJson(request, 16 * 1024)
         const host = await hostPromise
-        const listed = await host.listArchived(typeof body.locale === 'string' && /^zh/i.test(body.locale) ? 'zh' : 'en')
+        const listed = await host.listArchived(typeof body.locale === 'string' && /^zh/i.test(body.locale) ? 'zh' : 'en', body.workspaceId)
         sendJson(response, 200, { ok: true, ...listed })
       } catch (error) {
         if (error instanceof DeleteError || error instanceof InventoryError) { fail(response, error.status, error.code, error.message); return }
@@ -672,7 +747,7 @@ export function apply(ctx) {
         const body = await readJson(request)
         if (!Array.isArray(body.sessionIds)) throw new InventoryError(400, 'INVALID_SELECTION', 'sessionIds must be an array of archived session identifiers.')
         const host = await hostPromise
-        const inventory = await host.buildBulk(body.sessionIds, typeof body.locale === 'string' && /^zh/i.test(body.locale) ? 'zh' : 'en')
+        const inventory = await host.buildBulk(body.sessionIds, typeof body.locale === 'string' && /^zh/i.test(body.locale) ? 'zh' : 'en', body.workspaceId)
         sendJson(response, 200, { ok: true, inventory })
       } catch (error) {
         if (error instanceof DeleteError || error instanceof InventoryError) { fail(response, error.status, error.code, error.message); return }
@@ -688,6 +763,11 @@ export function apply(ctx) {
     auth: 'required',
     handler: async (request, response) => {
       if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      // v1.3+ clients create a workspace-bound durable job. Keeping this old
+      // buffered endpoint would bypass both the scope and uninterrupted
+      // progress guarantees, so it is deliberately closed rather than served.
+      fail(response, 410, 'LEGACY_BULK_DISABLED', 'Synchronous bulk deletion was retired in 1.3. Use the workspace-scoped durable jobs routes.')
+      return
       try {
         const body = await readJson(request, 64 * 1024 * 1024)
         if (!Array.isArray(body.sessionIds)) throw new DeleteError(400, 'INVALID_SELECTION', 'sessionIds must be an array of archived session identifiers.')
@@ -701,4 +781,115 @@ export function apply(ctx) {
       }
     },
   }), 'archived-session-cleaner.bulk-delete-route')
+
+  /** Durable job creation revalidates the canonical workspace boundary and plan before enqueueing. */
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: JOBS_START_ROUTE,
+    auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 8 * 1024 * 1024)
+        if (!Array.isArray(body.sessionIds)) throw new DeleteError(400, 'INVALID_SELECTION', 'sessionIds must be an array of archived session identifiers.')
+        const host = await hostPromise
+        const locale = typeof body.locale === 'string' && /^zh/i.test(body.locale) ? 'zh' : 'en'
+        const inventory = await host.buildBulk(body.sessionIds, locale, body.workspaceId)
+        if (inventory.sessions.length === 0) throw new DeleteError(409, 'NO_REVIEWABLE_SESSIONS', 'None of the selected sessions can be cleaned up in this workspace.')
+        const allowed = new Set(inventory.sessions.map(session => session.sessionId))
+        const selections = normalizeSelections(body.selections ?? {}, allowed)
+        const targets = inventory.sessions.map(session => ({ sessionId: session.sessionId, title: session.title, selectedIds: selections[session.sessionId] ?? [] }))
+        const job = await jobs.create({ workspaceId: inventory.workspaceId, workspaceTitle: inventory.workspaceTitle, title: inventory.title, targets, locale })
+        sendJson(response, 202, { ok: true, job })
+      } catch (error) {
+        if (error instanceof DeleteError || error instanceof InventoryError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: could not start bulk job: ${errorText(error)}`)
+        fail(response, 500, 'JOB_START_FAILED', 'Could not save the bulk cleanup job. Nothing was deleted.')
+      }
+    },
+  }), 'archived-session-cleaner.jobs-start-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: JOBS_STATUS_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 16 * 1024)
+        const job = jobs.get(body.jobId)
+        if (job === undefined) throw new DeleteError(404, 'JOB_NOT_FOUND', 'That cleanup job is no longer available.')
+        sendJson(response, 200, { ok: true, job })
+      } catch (error) {
+        if (error instanceof DeleteError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: could not read job status: ${errorText(error)}`)
+        fail(response, 500, 'JOB_STATUS_FAILED', 'Could not read cleanup progress. Try again.')
+      }
+    },
+  }), 'archived-session-cleaner.jobs-status-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: JOBS_LIST_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        await readJson(request, 16 * 1024)
+        sendJson(response, 200, { ok: true, jobs: jobs.list() })
+      } catch (error) {
+        if (error instanceof DeleteError) { fail(response, error.status, error.code, error.message); return }
+        fail(response, 500, 'JOB_LIST_FAILED', 'Could not read cleanup jobs. Try again.')
+      }
+    },
+  }), 'archived-session-cleaner.jobs-list-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: INDEX_STATUS_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        await readJson(request, 16 * 1024)
+        const host = await hostPromise
+        sendJson(response, 200, { ok: true, status: host.referenceIndex.snapshotStatus() })
+      } catch (error) {
+        if (error instanceof DeleteError) { fail(response, error.status, error.code, error.message); return }
+        fail(response, 500, 'INDEX_STATUS_FAILED', 'Could not read attachment indexing progress.')
+      }
+    },
+  }), 'archived-session-cleaner.index-status-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: INDEX_CONTROL_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 16 * 1024)
+        if (body.action !== 'pause' && body.action !== 'resume') throw new DeleteError(400, 'INVALID_INDEX_ACTION', 'Index action must be pause or resume.')
+        const host = await hostPromise
+        const status = body.action === 'pause' ? host.referenceIndex.pause() : host.referenceIndex.resume()
+        sendJson(response, 200, { ok: true, status })
+      } catch (error) {
+        if (error instanceof DeleteError) { fail(response, error.status, error.code, error.message); return }
+        fail(response, 500, 'INDEX_CONTROL_FAILED', 'Could not change attachment indexing state.')
+      }
+    },
+  }), 'archived-session-cleaner.index-control-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: SETTINGS_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 64 * 1024)
+        if (body.action === 'update') {
+          if (body.settings === null || typeof body.settings !== 'object' || Array.isArray(body.settings)) throw new DeleteError(400, 'INVALID_SETTINGS', 'settings must be an object.')
+          await settings.update(body.settings)
+          void ledger.pruneExpired().catch(error => ctx.logger?.warn?.(`archived-session-cleaner: snapshot expiry skipped: ${String(error)}`))
+        } else if (body.action !== 'get') throw new DeleteError(400, 'INVALID_SETTINGS_ACTION', 'Settings action must be get or update.')
+        const keyAvailable = keyProvider.cached !== undefined || ctx.get('credentials') !== undefined
+        sendJson(response, 200, { ok: true, settings: await settings.get(), secureStorageAvailable: keyAvailable })
+      } catch (error) {
+        if (error instanceof DeleteError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: snapshot settings failed: ${errorText(error)}`)
+        fail(response, 500, 'SETTINGS_FAILED', 'Could not save snapshot settings.')
+      }
+    },
+  }), 'archived-session-cleaner.settings-route')
 }

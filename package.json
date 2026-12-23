@@ -1,6 +1,6 @@
 {
   "name": "dsh-archived-session-cleaner",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "type": "module",
   "description": "Review and delete archived DSH sessions together with their recorded files, related sessions, tasks, attachments, and optionally created plugins.",
   "author": "BeiMu-new",
@@ -21,6 +21,11 @@
   "engines": {
     "dsh": "^0.3.0-rc.4"
   },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "release:check": "node scripts/validate-release.mjs",
+    "validate": "node --check index.js && node --check client.js && node --check lib/inventory.js && node --check lib/jobs.js && npm test && npm run release:check && npm pack --dry-run"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -34,7 +39,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "test/*.js",
+    "scripts/*.mjs"
   ],
   "dsh": {
     "bundle": {
