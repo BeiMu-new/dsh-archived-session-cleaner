@@ -9,16 +9,18 @@
  * @module dsh-archived-session-cleaner
  */
 
-import { readFile, rm, writeFile, mkdir } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { ArtifactLedger } from './lib/ledger.js'
 import {
   ArtifactTracker, createInventoryHost, InventoryError, removeFileChecked,
   restoreOriginal, removeAttachmentChecked,
 } from './lib/inventory.js'
-import { SnapshotSettings, SnapshotKeyProvider } from './lib/policy.js'
+import { SnapshotSettings, SnapshotKeyProvider, expiryDaysFor } from './lib/policy.js'
 import { DurableBulkJobs } from './lib/jobs.js'
+import { OperationJournal } from './lib/checkpoints.js'
+import { atomicWriteJson } from './lib/atomic.js'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'archived-session-cleaner'
@@ -35,9 +37,12 @@ export const BULK_DELETE_ROUTE = '/archived-session-cleaner/delete-bulk'
 export const JOBS_START_ROUTE = '/archived-session-cleaner/jobs-start'
 export const JOBS_STATUS_ROUTE = '/archived-session-cleaner/jobs-status'
 export const JOBS_LIST_ROUTE = '/archived-session-cleaner/jobs-list'
+export const JOBS_CONTROL_ROUTE = '/archived-session-cleaner/jobs-control'
 export const INDEX_STATUS_ROUTE = '/archived-session-cleaner/index-status'
 export const INDEX_CONTROL_ROUTE = '/archived-session-cleaner/index-control'
 export const SETTINGS_ROUTE = '/archived-session-cleaner/settings'
+export const MAINTENANCE_ROUTE = '/archived-session-cleaner/maintenance'
+export const MAINTENANCE_ACTION_ROUTE = '/archived-session-cleaner/maintenance-action'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 const MAX_SESSION_ID_LENGTH = 512
@@ -158,6 +163,16 @@ class AgentHandleTracker {
       const handle = this.handles.get(session.id)
       if (handle?.agent?.session === session) this.handles.delete(session.id)
     })
+    // DSH 0.4's permanent-deletion lifecycle announces the complete deletion
+    // set before taking write reservations. Release every Agent handle this
+    // instance owns for those Sessions so the official deletion can proceed.
+    this.ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+      if (!Array.isArray(sessionIds)) return
+      for (const sessionId of sessionIds) {
+        try { await this.dispose(sessionId) }
+        catch (error) { this.ctx.logger.warn(`archived-session-cleaner: releasing session "${sessionId}" for stop failed: ${errorText(error)}`) }
+      }
+    })
   }
 
   wrap(agents, method) {
@@ -266,14 +281,17 @@ export class ArchivedSessionDeletion {
     this.inflight = new Map()
     this.handles = new AgentHandleTracker(ctx)
     this.handles.install()
+    this.journal = new OperationJournal(ledger.root, ctx.logger)
+    this.pendingMaintenance = new Map()
+    this.jobs = undefined
   }
 
   dispose() { this.handles.uninstall() }
 
-  delete(sessionId, selectedIds, workspaceId, coSelected) {
+  delete(sessionId, selectedIds, workspaceId, coSelected, options = {}) {
     const existing = this.inflight.get(sessionId)
     if (existing !== undefined) return existing
-    const task = this.run(sessionId, selectedIds, workspaceId, coSelected).finally(() => { this.inflight.delete(sessionId) })
+    const task = this.run(sessionId, selectedIds, workspaceId, coSelected, options.operationKey ?? `single:${sessionId}`).finally(() => { this.inflight.delete(sessionId) })
     this.inflight.set(sessionId, task)
     return task
   }
@@ -316,101 +334,113 @@ export class ArchivedSessionDeletion {
       }
       throw new DeleteError(409, 'NOT_ARCHIVED', 'Only archived sessions can be deleted. Archive this session first.')
     }
-    const live = ctx.get('sessions')?.get(sessionId)
-    const liveAgent = ctx.get('agents')?.get(sessionId)
-    if (live !== undefined || liveAgent !== undefined) {
-      let closed = false
-      try { closed = await this.handles.dispose(sessionId) } catch (error) {
-        ctx.logger.error(`archived-session-cleaner: closing live session failed for "${sessionId}": ${errorText(error)}`)
-        throw new DeleteError(500, 'SESSION_CLOSE_FAILED', 'Could not close the open session. Try again.')
-      }
-      if (!closed) {
-        throw new DeleteError(409, 'SESSION_LIVE', 'This session is still open in this DSH process. Restart DSH once, then try deleting it again.')
-      }
-      snapshot = await persistence.stat(sessionId)
-    }
-    const activity = await ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]))
-    if (Array.isArray(activity) && activity.length > 0) {
-      throw new DeleteError(409, 'SESSION_ACTIVE', 'This session still has running work. Wait for it to stop, then try again.')
-    }
     snapshot ??= await persistence.stat(sessionId)
     if (snapshot === undefined) return { sessionId, alreadyGone: true }
     if (snapshot.header?.id !== sessionId) throw new Error(`persistence returned a snapshot for unexpected session id "${String(snapshot.header?.id)}"`)
-    const location = snapshot.location
-    if (location === undefined || location.kind !== 'jsonl' || typeof location.path !== 'string') {
-      throw new DeleteError(409, 'UNSUPPORTED_STORAGE', 'This version of session storage does not support permanent deletion.')
+    if (typeof registry.deleteSession !== 'function' || persistence.capabilities?.().delete !== true) {
+      throw new DeleteError(409, 'UNSUPPORTED_STORAGE', 'This session storage does not support DSH official permanent deletion.')
     }
-    const rootValue = persistence.config?.root
-    if (typeof rootValue !== 'string' || rootValue.length === 0) {
-      throw new DeleteError(409, 'UNSUPPORTED_STORAGE', 'This version of session storage does not support permanent deletion.')
-    }
-    const root = resolve(rootValue)
-    const artifact = resolve(location.path)
-    const sessionDirectory = dirname(artifact)
-    if (!isStrictDescendant(root, sessionDirectory)) throw new Error(`refusing to delete session artifacts outside the configured session root: "${sessionDirectory}"`)
-    return { sessionId, snapshot, sessionDirectory }
+    return { sessionId, snapshot }
   }
 
-  async retireRecord(prepared) {
-    if (prepared.alreadyGone === true) return undefined
+  /** Call DSH's official deletion lifecycle and translate its refusals to actionable UI codes. */
+  async officialDelete(sessionId) {
     const ctx = this.ctx
-    const sessionId = prepared.sessionId
-    await this.clearProjectionCache(sessionId)
-    if (prepared.sessionDirectory !== undefined) {
-      try {
-        await rm(prepared.sessionDirectory, { recursive: true, force: true, maxRetries: 5, retryDelay: 125 })
-      } catch (error) {
-        ctx.logger.error(`archived-session-cleaner: file cleanup failed for "${sessionId}": ${errorText(error)}`)
-        throw new DeleteError(500, 'FILE_CLEANUP_FAILED', 'Could not delete the saved session files. They may be in use by another process; try again.')
-      }
-    }
     try {
-      for (const workspace of ctx.workspaceRegistry.list()) await workspace.detachSession(sessionId)
-      if (ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)) await ctx.workspaceRegistry.unarchiveSession(sessionId)
+      const ids = await ctx.workspaceRegistry.deleteSession(sessionId)
+      if (!Array.isArray(ids)) throw new Error('workspaceRegistry.deleteSession returned no deletion set')
+      return [...new Set(ids)]
     } catch (error) {
-      ctx.logger.error(`archived-session-cleaner: record cleanup failed for "${sessionId}": ${errorText(error)}`)
-      throw new DeleteError(500, 'RECORD_CLEANUP_FAILED', 'The saved files were deleted, but cleaning up the session list failed. Try again to finish.')
+      const name = error?.name ?? ''
+      const message = error instanceof Error ? error.message : String(error)
+      const cause = error?.cause
+      if (name.includes('UnknownSession')) return []
+      if (name.includes('DeleteUnsupported')) {
+        throw new DeleteError(409, 'UNSUPPORTED_STORAGE', 'This session storage does not support DSH official permanent deletion.')
+      }
+      if (name.includes('DeleteOrigin')) {
+        throw new DeleteError(409, 'RELATED_SESSION_LIVE', 'DSH can delete this related session only together with its archived root. Select the archived root instead.')
+      }
+      if (name.includes('ReleaseTimeout')) {
+        throw new DeleteError(409, 'SESSION_RELEASE_TIMEOUT', 'DSH could not release this session’s live handles in time. Stop its active work, then retry.')
+      }
+      if (name.includes('SessionAlreadyOwnedError') || ['EBUSY', 'EPERM', 'EACCES'].includes(cause?.code)
+        || /already owned|write lock|still open|writer/i.test(message)) {
+        throw new DeleteError(409, 'SESSION_LIVE', 'This session is still held by a live writer or another process. Stop its active work, then retry.')
+      }
+      if (name.includes('DeleteFailed')) {
+        ctx.logger.error(`archived-session-cleaner: official deletion did not finish for "${sessionId}": ${errorText(error)}`)
+        throw new DeleteError(500, 'SESSION_DELETE_FAILED', 'DSH could not finish removing the session files. Keep the app open and retry to finish; completed steps are checkpointed.')
+      }
+      ctx.logger.error(`archived-session-cleaner: official deletion failed for "${sessionId}": ${errorText(error)}`)
+      throw new DeleteError(500, 'SESSION_DELETE_FAILED', 'DSH could not delete this session. Nothing is reported as removed until the official lifecycle confirms it; try again.')
     }
-    return { reconciliation: await this.verifyDerived(sessionId) }
   }
 
   async clearProjectionCache(sessionId) {
     const domain = this.ctx.get('storageDomain')?.get('session_projcache')
-    if (domain === undefined) return
-    try { await domain.table('sessions').delete(sessionId) } catch (error) {
-      this.ctx.logger.error(`archived-session-cleaner: projection cleanup failed for "${sessionId}": ${errorText(error)}`)
-      throw new DeleteError(500, 'CACHE_CLEANUP_FAILED', 'Could not clear the session metadata. Try again.')
+    if (domain === undefined) return true
+    try { await domain.table('sessions').delete(sessionId); return true } catch (error) {
+      this.ctx.logger.warn?.(`archived-session-cleaner: projection cache cleanup deferred for "${sessionId}": ${errorText(error)}`)
+      return false
     }
   }
 
+  maintenancePath() { return join(this.ledger.root, 'maintenance.json') }
+
+  async markProjectionPending(sessionIds) {
+    const stamp = Date.now()
+    for (const id of sessionIds) this.pendingMaintenance.set(id, stamp)
+    try {
+      const records = Object.fromEntries(this.pendingMaintenance)
+      await atomicWriteJson(this.maintenancePath(), { version: 1, projection: records })
+    } catch (error) { this.ctx.logger.warn?.(`archived-session-cleaner: could not persist projection maintenance: ${String(error)}`) }
+  }
+
+  /** Retry derived projection-cache cleanup after the durable source was officially removed. */
+  async retryMaintenance() {
+    if (this.pendingMaintenance.size === 0) {
+      try {
+        const stored = JSON.parse(await readFile(this.maintenancePath(), 'utf8'))
+        if (stored?.version === 1 && stored.projection !== null && typeof stored.projection === 'object') {
+          for (const [id, at] of Object.entries(stored.projection).slice(0, 10000)) if (typeof id === 'string' && typeof at === 'number') this.pendingMaintenance.set(id, at)
+        }
+      } catch (error) { if (error?.code !== 'ENOENT') this.ctx.logger.warn?.(`archived-session-cleaner: could not read maintenance queue: ${String(error)}`) }
+    }
+    if (this.pendingMaintenance.size === 0) return { pending: 0 }
+    let cleared = 0
+    for (const id of [...this.pendingMaintenance.keys()].slice(0, 500)) {
+      if (!(await this.clearProjectionCache(id))) continue
+      this.pendingMaintenance.delete(id)
+      cleared += 1
+    }
+    try { await atomicWriteJson(this.maintenancePath(), { version: 1, projection: Object.fromEntries(this.pendingMaintenance) }) } catch { /* retried on the next pass */ }
+    return { pending: this.pendingMaintenance.size, cleared }
+  }
+
   /**
-   * Ask each derived index to reconcile after the durable source is gone.
-   * DSH's SQLite search reconciles lazily before every search; calling it
-   * here makes that happen immediately. Failure is reported as pending, never
-   * as successful cleanup, and never triggers unsafe direct database edits.
+   * DSH 0.4's sessionSearch provider owns a disposable index and reconciles it
+   * from persistence revisions automatically. There is no supported
+   * per-session eviction call, so cleanup reports the provider's availability
+   * as information rather than probing the retired sessionQuery engine or
+   * labelling eventual search-index convergence as failed artifact cleanup.
    */
-  async verifyDerived(sessionId) {
+  async verifyDerived(ids) {
+    const sessionIds = Array.isArray(ids) ? ids : [ids]
     let projection = 'not-present'
     const table = this.ctx.get('storageDomain')?.get('session_projcache')?.table?.('sessions')
     if (table !== undefined) {
       if (typeof table.get === 'function') {
-        try { projection = (await table.get(sessionId)) == null ? 'verified' : 'pending' }
-        catch { projection = 'unverified' }
+        projection = 'verified'
+        for (const id of sessionIds) {
+          try { if ((await table.get(id)) != null) { projection = 'pending'; break } } catch { projection = 'unverified'; break }
+        }
       } else projection = 'unverified'
     }
     let search = 'not-present'
-    const query = this.ctx.get('sessionQuery')
-    if (query !== undefined && typeof query.searchSessions === 'function') {
-      search = 'pending'
-      let timer
-      try {
-        await Promise.race([
-          query.searchSessions({ query: '', limit: 1 }),
-          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('reconciliation timeout')), 15000); timer.unref?.() }),
-        ])
-        search = 'reconciled'
-      } catch { search = 'pending' }
-      finally { if (timer !== undefined) clearTimeout(timer) }
+    const provider = this.ctx.get('sessionSearch')
+    if (provider !== undefined) {
+      try { search = provider.capabilities?.().enabled === true ? 'automatic' : 'disabled' } catch { search = 'unverified' }
     }
     return { projection, search, checkedAt: Date.now() }
   }
@@ -430,16 +460,28 @@ export class ArchivedSessionDeletion {
   async removePluginNow(plugin) {
     const manager = this.ctx.get('pluginManager')
     if (manager === undefined || typeof manager.removeBundle !== 'function') return { removed: false, code: 'PLUGIN_MANAGER_UNAVAILABLE' }
+    const profileFile = join(resolve(process.env.DSH_PROFILE_DIR ?? join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'profiles', 'desktop')), 'package.json')
+    let presentBefore = true
+    try {
+      const profile = JSON.parse(await readFile(profileFile, 'utf8'))
+      presentBefore = Object.hasOwn(profile?.dependencies ?? {}, plugin.name)
+    } catch { /* let the official plugin manager make the decision */ }
+    if (!presentBefore) {
+      if (plugin.removeDir !== undefined && isStrictDescendant(plugin.removeDir, join(plugin.removeDir, 'package.json'))) {
+        await rm(plugin.removeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }).catch(() => {})
+      }
+      return { removed: true, alreadyMissing: true }
+    }
     try {
       const result = await manager.removeBundle(plugin.name)
-      if (result?.application === 'failed' || result?.application === 'cancelled') {
+      if (result?.application !== 'applied' && result?.application !== 'restart-required') {
         this.ctx.logger.warn?.(`archived-session-cleaner: could not remove plugin ${plugin.name}: ${JSON.stringify(result?.error ?? result)}`)
         return { removed: false, code: 'PLUGIN_CLEANUP_FAILED' }
       }
       if (plugin.removeDir !== undefined && isStrictDescendant(plugin.removeDir, join(plugin.removeDir, 'package.json'))) {
         await rm(plugin.removeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 })
       }
-      return { removed: true }
+      return { removed: true, pendingRestart: result.application === 'restart-required' }
     } catch (error) {
       this.ctx.logger.warn?.(`archived-session-cleaner: plugin removal failed for ${plugin.name}: ${errorText(error)}`)
       return { removed: false, code: 'PLUGIN_CLEANUP_FAILED' }
@@ -450,20 +492,31 @@ export class ArchivedSessionDeletion {
 
   /** The current plugin cannot reliably unload and erase itself before its HTTP reply. Stage that last step. */
   async stageSelfRemoval(plugin) {
-    await mkdir(this.ledger.root, { recursive: true })
-    await writeFile(this.markerPath(), JSON.stringify({ name: plugin.name, removeDir: plugin.removeDir, requestedAt: Date.now() }), 'utf8')
+    await atomicWriteJson(this.markerPath(), { name: plugin.name, removeDir: plugin.removeDir, requestedAt: Date.now() })
     const timer = setTimeout(() => { void this.finalizeSelfRemoval(plugin) }, 1500)
     timer.unref?.()
   }
 
   async finalizeSelfRemoval(plugin) {
+    // Never erase manifests, ledgers or snapshots still needed by a running or
+    // queued cleanup. Seal new job admission, remove the bundle, and only then
+    // erase the private root once outstanding work has drained.
+    if (this.jobs !== undefined && !this.jobs.sealForSelfRemoval()) return false
     const result = await this.removePluginNow(plugin)
     if (result.removed) {
       try { await rm(this.markerPath(), { force: true }) } catch { /* the root is removed below when possible */ }
       try { await this.ledger.purgeAll() } catch { /* late file release is harmless; registration is already removed */ }
       return true
     }
+    this.jobs?.unseal()
     return false
+  }
+
+  async retryPendingSelfRemoval() {
+    try {
+      const pending = JSON.parse(await readFile(this.markerPath(), 'utf8'))
+      if (typeof pending?.name === 'string') await this.finalizeSelfRemoval(pending)
+    } catch (error) { if (error?.code !== 'ENOENT') this.ctx.logger.warn?.(`archived-session-cleaner: pending self-removal could not resume: ${errorText(error)}`) }
   }
 
   async resumePendingSelfRemoval() {
@@ -508,22 +561,98 @@ export class ArchivedSessionDeletion {
     }
   }
 
-  async run(sessionId, selectedIds, workspaceId, coSelected) {
+  async recordCheckpoint(checkpoint, id, kind, status, extra = {}) {
+    checkpoint.items[id] = { kind, status, at: Date.now(), ...extra }
+    checkpoint.skipped = checkpoint.skipped.filter(item => item.id !== id)
+    if (status === 'failed') checkpoint.skipped.push({ id, code: extra.code ?? 'ARTIFACT_CLEANUP_FAILED' })
+    await this.journal.save(checkpoint)
+  }
+
+  /**
+   * Finish DSH's officially announced deletion. Counts and ledger cleanup are
+   * checkpointed around the external operation so a crash before or after the
+   * official call neither loses accounting nor erases a surviving Session.
+   */
+  async settleOfficialDeletion(sessionId, checkpoint, returnedIds) {
+    const persistence = this.ctx.sessionPersistence
+    let gone = Array.isArray(returnedIds) && returnedIds.length > 0 ? [...new Set(returnedIds)] : undefined
+    if (checkpoint.retired?.deletedIds !== undefined) gone = checkpoint.retired.deletedIds
+    if (gone === undefined) {
+      gone = []
+      for (const id of checkpoint.retired?.planned ?? [sessionId]) {
+        if (id === sessionId || await persistence.stat(id) === undefined) gone.push(id)
+      }
+    }
+    if (!gone.includes(sessionId)) {
+      // The official call did not confirm root removal; leave the checkpoint
+      // pending and let its error (or the next retry) decide the outcome.
+      throw new DeleteError(500, 'SESSION_DELETE_FAILED', 'DSH has not confirmed removal of the archived root. Retry to finish.')
+    }
+    const alreadyCounted = checkpoint.retired?.status === 'done' && checkpoint.retired?.childrenCounted === true
+    checkpoint.retired = { ...checkpoint.retired, status: 'done', deletedIds: gone, childrenCounted: true, doneAt: Date.now() }
+    if (!alreadyCounted) checkpoint.removed.children += Math.max(0, gone.length - 1)
+    await this.journal.save(checkpoint)
+    for (const id of gone) {
+      try { await this.ledger.purge(id) } catch (error) { this.ctx.logger.warn?.(`archived-session-cleaner: private ledger cleanup deferred for "${id}": ${String(error)}`) }
+    }
+    let projectionFailed = false
+    for (const id of gone) if (!(await this.clearProjectionCache(id))) projectionFailed = true
+    const reconciliation = await this.verifyDerived(gone)
+    if (projectionFailed || ['pending', 'unverified'].includes(reconciliation.projection)) await this.markProjectionPending(gone)
+    checkpoint.reconciliation = reconciliation
+    await this.journal.save(checkpoint)
+    return reconciliation
+  }
+
+  async completeCheckpoint(sessionId, checkpoint) {
+    const skipped = checkpoint.skipped.slice(0, 200)
+    const result = {
+      sessionId, alreadyDeleted: false, removed: { ...checkpoint.removed }, skipped,
+      warnings: [...new Set(skipped.map(item => item.code))], pendingRestart: checkpoint.pendingRestart === true,
+      reconciliation: checkpoint.reconciliation ?? await this.verifyDerived(sessionId),
+    }
+    checkpoint.result = result
+    await this.journal.save(checkpoint)
+    return structuredClone(result)
+  }
+
+  async run(sessionId, selectedIds, workspaceId, coSelected, operationKey = `single:${sessionId}`) {
     const ctx = this.ctx
     const registry = ctx.workspaceRegistry
     const persistence = ctx.sessionPersistence
+    const checkpoint = await this.journal.load(operationKey, sessionId)
+    if (checkpoint.result !== null && checkpoint.result !== undefined) {
+      if (String(operationKey).startsWith('single:')) {
+        return {
+          sessionId, alreadyDeleted: true,
+          removed: { files: 0, folders: 0, restores: 0, children: 0, tasks: 0, attachments: 0, plugins: 0 },
+          skipped: [], warnings: [], pendingRestart: false, reconciliation: checkpoint.result.reconciliation,
+        }
+      }
+      return structuredClone(checkpoint.result)
+    }
     const archived = registry.archivedSessionIds.includes(sessionId)
-    const removed = { files: 0, folders: 0, restores: 0, children: 0, tasks: 0, attachments: 0, plugins: 0 }
     if (workspaceId !== undefined) {
       const workspace = registry.list().find(candidate => candidate.id === workspaceId)
       if (workspace === undefined || !Array.isArray(workspace.sessionIds) || !workspace.sessionIds.includes(sessionId) || !archived) {
         throw new DeleteError(403, 'WORKSPACE_SCOPE', 'This session no longer belongs to the workspace that started the cleanup job.')
       }
     }
-    let initial = await persistence.stat(sessionId)
+    const initial = await persistence.stat(sessionId)
+    const live = ctx.get('sessions')?.get(sessionId) !== undefined || ctx.get('agents')?.get(sessionId) !== undefined
     if (!archived) {
-      if (initial === undefined && ctx.get('sessions')?.get(sessionId) === undefined && ctx.get('agents')?.get(sessionId) === undefined) return { sessionId, alreadyDeleted: true, removed, skipped: [], warnings: [], pendingRestart: false }
+      if (initial === undefined && !live) {
+        if (checkpoint.retired !== null && checkpoint.retired !== undefined) {
+          await this.settleOfficialDeletion(sessionId, checkpoint)
+          return await this.completeCheckpoint(sessionId, checkpoint)
+        }
+        return { sessionId, alreadyDeleted: true, removed: { files: 0, folders: 0, restores: 0, children: 0, tasks: 0, attachments: 0, plugins: 0 }, skipped: [], warnings: [], pendingRestart: false }
+      }
       throw new DeleteError(409, 'NOT_ARCHIVED', 'Only archived sessions can be deleted. Archive this session first.')
+    }
+    if (initial === undefined && checkpoint.retired !== null) {
+      await this.settleOfficialDeletion(sessionId, checkpoint)
+      return await this.completeCheckpoint(sessionId, checkpoint)
     }
 
     const host = await this.hostPromise
@@ -536,92 +665,109 @@ export class ArchivedSessionDeletion {
       if (entry !== undefined && entry.item.disabled !== true) chosen.push(entry)
       else unmatched += 1
     }
-    const warnings = []
-    if (unmatched > 0 && workspaceId === undefined) warnings.push('SELECTION_OUTDATED')
-    const skipped = []
-
-    // Preflight lifecycle before changing any selected item.
+    if (unmatched > 0 && workspaceId === undefined) checkpoint.warnings = [...new Set([...(checkpoint.warnings ?? []), 'SELECTION_OUTDATED'])]
+    const descendantIds = built.relatedIds.filter(id => id !== sessionId)
+    const chosenChildren = new Set(chosen.filter(entry => entry.kind === 'child').map(entry => entry.sessionId))
+    const unselected = descendantIds.filter(id => !chosenChildren.has(id))
+    if (unselected.length > 0) {
+      throw new DeleteError(409, 'DESCENDANTS_NOT_SELECTED', 'DSH permanently deletes an archived session together with all of its child conversations. Select every related conversation in the review, or keep this archived parent.')
+    }
     const rootPrepared = await this.prepare(sessionId, false, initial)
-    if (rootPrepared.alreadyGone === true) return { sessionId, alreadyDeleted: true, removed, skipped, warnings, pendingRestart: false }
-    const preparedChildren = new Map()
-    for (const entry of chosen.filter(value => value.kind === 'child')) {
-      try { preparedChildren.set(entry.sessionId, await this.prepare(entry.sessionId, true)) } catch (error) {
+    if (rootPrepared.alreadyGone === true) {
+      if (checkpoint.retired !== null) { await this.settleOfficialDeletion(sessionId, checkpoint); return await this.completeCheckpoint(sessionId, checkpoint) }
+      return { sessionId, alreadyDeleted: true, removed: { ...checkpoint.removed }, skipped: [], warnings: [], pendingRestart: false }
+    }
+    await this.journal.save(checkpoint)
+    const accepted = new Set(descendantIds)
+    const skipped = checkpoint.skipped
+
+    const runItem = async (entry, kind, field, operation) => {
+      const id = entry.item.id
+      const existing = checkpoint.items[id]
+      if (existing?.status === 'done') return
+      const resuming = existing?.status === 'pending'
+      await this.recordCheckpoint(checkpoint, id, kind, 'pending')
+      let result
+      try { result = await operation() } catch (error) {
+        const code = error instanceof DeleteError ? error.code : kind === 'restore' ? 'RESTORE_FAILED' : 'ARTIFACT_CLEANUP_FAILED'
+        await this.recordCheckpoint(checkpoint, id, kind, 'failed', { code })
         if (error instanceof DeleteError) throw error
-        throw new DeleteError(500, 'CHILD_CLEANUP_FAILED', 'Could not prepare a related child conversation for deletion.', { cause: String(error) })
+        ctx.logger.error(`archived-session-cleaner: selected ${kind} operation failed: ${errorText(error)}`)
+        return
+      }
+      if (result.removed === true) {
+        // A shared copy removed by an earlier selected target is already
+        // counted there. Missing after our own pending intent is crash recovery.
+        const counted = result.missing !== true || resuming
+        if (counted && typeof field === 'string') checkpoint.removed[field] += 1
+        if (result.pendingRestart === true) checkpoint.pendingRestart = true
+        await this.recordCheckpoint(checkpoint, id, kind, 'done', { counted: Boolean(counted) })
+      } else {
+        const code = result.code ?? 'ARTIFACT_CLEANUP_FAILED'
+        await this.recordCheckpoint(checkpoint, id, kind, 'failed', { code })
       }
     }
-    const selectedChildIds = new Set([...preparedChildren.keys()])
 
     for (const entry of chosen.filter(value => value.kind === 'task')) {
-      const result = await this.deleteTask(entry.taskId)
-      if (result.removed) removed.tasks += 1
-      else if (!result.alreadyMissing) skipped.push({ id: entry.item.id, code: result.code ?? 'TASK_CLEANUP_FAILED' })
+      await runItem(entry, 'task', 'tasks', async () => {
+        const result = await this.deleteTask(entry.taskId)
+        if (result.removed || result.alreadyMissing) return { removed: true, missing: result.alreadyMissing === true }
+        return result
+      })
     }
 
     for (const entry of chosen.filter(value => value.kind === 'file-delete' || value.kind === 'dir-delete' || value.kind === 'restore')) {
-      try {
-        if (entry.kind === 'file-delete' || entry.kind === 'dir-delete') {
-          const result = await removeFileChecked(entry, this.ledger.root, sessionId, this.ledger)
-          if (result.removed === true && result.missing !== true) { if (entry.kind === 'dir-delete') removed.folders += 1; else removed.files += 1 }
-          else if (result.removed !== true) skipped.push({ id: entry.item.id, code: result.code ?? 'FILE_CLEANUP_FAILED' })
-        } else {
-          const result = await restoreOriginal(entry, this.ledger)
-          if (result.removed === true) removed.restores += 1
-          else skipped.push({ id: entry.item.id, code: result.code ?? 'RESTORE_FAILED' })
-        }
-      } catch (error) {
-        ctx.logger.error(`archived-session-cleaner: selected file operation failed: ${errorText(error)}`)
-        throw new DeleteError(500, entry.kind === 'restore' ? 'RESTORE_FAILED' : 'ARTIFACT_CLEANUP_FAILED', entry.kind === 'restore' ? 'Could not restore an original file. It was left in place; try again.' : 'Could not remove a selected file. It was left in place; try again.')
-      }
+      const field = entry.kind === 'dir-delete' ? 'folders' : entry.kind === 'restore' ? 'restores' : 'files'
+      await runItem(entry, entry.kind, field, async () => {
+        if (entry.kind === 'restore') return restoreOriginal(entry, this.ledger)
+        return removeFileChecked(entry, this.ledger.root, sessionId, this.ledger)
+      })
     }
 
     for (const entry of chosen.filter(value => value.kind === 'attachment')) {
-      const survivors = entry.refs.filter(id => id !== sessionId && !selectedChildIds.has(id))
+      const survivors = entry.refs.filter(id => id !== sessionId && !accepted.has(id))
       if (survivors.length > 0) {
-        skipped.push({ id: entry.item.id, code: 'ATTACHMENT_SHARED' })
+        await this.recordCheckpoint(checkpoint, entry.item.id, 'attachment', 'failed', { code: 'ATTACHMENT_SHARED' })
         continue
       }
-      try {
-        const result = await removeAttachmentChecked(entry.attachment, built.attachmentsRoot)
-        if (result.removed && result.missing !== true) removed.attachments += 1
-        else if (result.removed && result.missing === true) { /* another selected session removed the shared copy */ }
-        else skipped.push({ id: entry.item.id, code: result.code ?? 'ATTACHMENT_CLEANUP_FAILED' })
-      } catch (error) {
-        ctx.logger.error(`archived-session-cleaner: attachment cleanup failed: ${errorText(error)}`)
-        throw new DeleteError(500, 'ATTACHMENT_CLEANUP_FAILED', 'Could not remove a selected attachment. Try again.')
-      }
+      await runItem(entry, 'attachment', 'attachments', () => removeAttachmentChecked(entry.attachment, built.attachmentsRoot))
     }
 
-    // Descendants first, then the archived parent. Handles were closed during preflight.
-    for (const [id, prepared] of preparedChildren) {
-      try {
-        await this.retireRecord(prepared)
-        removed.children += 1
-        await this.ledger.purge(id)
-      } catch (error) {
-        if (error instanceof DeleteError) throw error
-        throw new DeleteError(500, 'CHILD_CLEANUP_FAILED', 'Could not finish deleting a related child conversation. Try again.', { cause: String(error) })
+    let reconciliation
+    if (checkpoint.retired?.status === 'done') {
+      reconciliation = await this.settleOfficialDeletion(sessionId, checkpoint)
+    } else {
+      // DSH 0.4 always retires the complete descendant set. The selected
+      // children were verified above; the registry now releases live holders,
+      // takes reservations, deletes descendants first and updates its records.
+      checkpoint.retired = checkpoint.retired ?? { status: 'pending', planned: [sessionId, ...descendantIds], startedAt: Date.now() }
+      await this.journal.save(checkpoint)
+      let returned
+      try { returned = await this.officialDelete(sessionId) } catch (error) {
+        // A crash after the official call can leave its announcement unseen.
+        // If persistence now confirms the root is gone, settle from that fact.
+        if (error instanceof DeleteError && await persistence.stat(sessionId) === undefined && !registry.archivedSessionIds.includes(sessionId)) {
+          returned = undefined
+        } else throw error
       }
+      reconciliation = await this.settleOfficialDeletion(sessionId, checkpoint, returned)
     }
-    const retired = await this.retireRecord(rootPrepared)
-    const reconciliation = retired?.reconciliation ?? await this.verifyDerived(sessionId)
-    if (['pending', 'unverified'].includes(reconciliation.projection) || ['pending', 'unavailable'].includes(reconciliation.search)) warnings.push('RECONCILIATION_PENDING')
-    await this.ledger.purge(sessionId)
+    void reconciliation
 
-    let pendingRestart = false
     for (const entry of chosen.filter(value => value.kind === 'plugin')) {
+      const existing = checkpoint.items[entry.item.id]
+      if (existing?.status === 'done') continue
       if (entry.plugin.self === true) {
         await this.stageSelfRemoval(entry.plugin)
-        pendingRestart = true
+        checkpoint.pendingRestart = true
+        await this.recordCheckpoint(checkpoint, entry.item.id, 'plugin', 'done', { counted: false, pendingRestart: true })
         continue
       }
-      const result = await this.removePluginNow(entry.plugin)
-      if (result.removed) removed.plugins += 1
-      else skipped.push({ id: entry.item.id, code: result.code ?? 'PLUGIN_CLEANUP_FAILED' })
+      await runItem(entry, 'plugin', 'plugins', () => this.removePluginNow(entry.plugin))
     }
-    if (skipped.length > 0) warnings.push(...new Set(skipped.map(item => item.code)))
-    ctx.logger.info(`archived-session-cleaner: deleted archived session "${sessionId}" with ${JSON.stringify(removed)} item(s)`)
-    return { sessionId, alreadyDeleted: false, removed, skipped, warnings, pendingRestart, reconciliation }
+
+    ctx.logger.info(`archived-session-cleaner: deleted archived session "${sessionId}" with ${JSON.stringify(checkpoint.removed)} item(s)`)
+    return await this.completeCheckpoint(sessionId, checkpoint)
   }
 }
 
@@ -640,6 +786,8 @@ export function apply(ctx) {
   const settings = new SnapshotSettings(join(settingsRoot, 'settings.json'), ctx.logger)
   const keyProvider = new SnapshotKeyProvider(ctx, ctx.logger)
   const ledger = new ArtifactLedger(home, ctx.logger, { settings, keyProvider })
+  ledger.workspaceOf = sessionId => ctx.workspaceRegistry.list().find(workspace => Array.isArray(workspace.sessionIds) && workspace.sessionIds.includes(sessionId))?.id
+  ledger.expiryDaysFor = (sessionId, policy) => expiryDaysFor(policy, ledger.workspaceOf(sessionId))
   const artifactTracker = new ArtifactTracker(ctx, ledger)
   artifactTracker.install()
   const hostPromise = createInventoryHost(ctx, ledger).then((host) => {
@@ -649,17 +797,44 @@ export function apply(ctx) {
     return host
   })
   const deletion = new ArchivedSessionDeletion(ctx, ledger, hostPromise)
-  const jobs = new DurableBulkJobs(ledger.root, (sessionId, selectedIds, workspaceId, coSelected) => deletion.delete(sessionId, selectedIds, workspaceId, coSelected), ctx.logger)
-  const expiryTimer = setInterval(() => { void ledger.pruneExpired().catch(error => ctx.logger?.warn?.(`archived-session-cleaner: snapshot expiry skipped: ${String(error)}`)) }, 6 * 60 * 60 * 1000)
+  const jobs = new DurableBulkJobs(ledger.root, (sessionId, selectedIds, workspaceId, coSelected, options) => deletion.delete(sessionId, selectedIds, workspaceId, coSelected, options), ctx.logger, {
+    onIdle: () => { updateIndexPolicy(); return deletion.retryPendingSelfRemoval() },
+    retentionDays: 7,
+  })
+  deletion.jobs = jobs
+  // Cooperative Host scheduling: indexing yields during cleanup jobs and
+  // active agent turns, then resumes automatically when they settle. A manual
+  // pause in the bulk dialog is independent and still requires explicit Resume.
+  const indexBusy = () => jobs.hasOutstandingWork() || (ctx.get('agents')?.list?.() ?? []).some(agent => agent?.status === 'running')
+  const updateIndexPolicy = () => { void hostPromise.then(host => host.referenceIndex.setDeferred(indexBusy())).catch(() => {}) }
+  const indexPolicyTimer = setInterval(updateIndexPolicy, 1500)
+  indexPolicyTimer.unref?.()
+  void hostPromise.then(updateIndexPolicy).catch(() => {})
+  const maintenancePass = () => {
+    void ledger.pruneExpired().catch(error => ctx.logger?.warn?.(`archived-session-cleaner: snapshot expiry skipped: ${String(error)}`))
+    void deletion.retryMaintenance().catch(error => ctx.logger?.warn?.(`archived-session-cleaner: derived-cache maintenance deferred: ${String(error)}`))
+    void deletion.journal.pruneExpired(jobs.retentionDays).catch(() => {})
+  }
+  const expiryTimer = setInterval(maintenancePass, 6 * 60 * 60 * 1000)
   expiryTimer.unref?.()
+  const derivedTimer = setInterval(() => {
+    if (deletion.pendingMaintenance.size > 0) void deletion.retryMaintenance().catch(() => {})
+  }, 2 * 60 * 1000)
+  derivedTimer.unref?.()
   ctx.effect(() => () => {
     clearInterval(expiryTimer)
+    clearInterval(derivedTimer)
+    clearInterval(indexPolicyTimer)
     artifactTracker.dispose()
     deletion.dispose()
     jobs.close()
     void hostPromise.then(host => host.close()).catch(() => {})
   }, 'archived-session-cleaner.handles')
-  void jobs.init().then(() => deletion.resumePendingSelfRemoval()).catch(error => ctx.logger?.warn?.(`archived-session-cleaner: jobs could not start: ${String(error)}`))
+  void jobs.init().then(async () => {
+    jobs.setRetentionDays((await settings.get()).jobRetentionDays)
+    maintenancePass()
+    await deletion.resumePendingSelfRemoval()
+  }).catch(error => ctx.logger?.warn?.(`archived-session-cleaner: jobs could not start: ${String(error)}`))
   void hostPromise.then(() => deletion.reconcileMissingArchives()).catch(error => ctx.logger?.warn?.(`archived-session-cleaner: archive reconciliation skipped: ${String(error)}`))
 
   ctx.effect(() => ctx.webServer.register({
@@ -799,10 +974,29 @@ export function apply(ctx) {
         const allowed = new Set(inventory.sessions.map(session => session.sessionId))
         const selections = normalizeSelections(body.selections ?? {}, allowed)
         const targets = inventory.sessions.map(session => ({ sessionId: session.sessionId, title: session.title, selectedIds: selections[session.sessionId] ?? [] }))
+        // DSH retires descendants with their root. Process selected ancestors
+        // first so an independently archived child is already gone (and is
+        // accurately reported as already deleted) instead of being refused
+        // for having a live creator later in the same queue.
+        try {
+          const snapshots = await ctx.sessionPersistence.list()
+          const parents = new Map(snapshots.map(snapshot => [snapshot.header?.id, snapshot.header?.parentSession]))
+          const depth = id => {
+            let level = 0
+            let cursor = id
+            const seen = new Set()
+            while (typeof parents.get(cursor) === 'string' && !seen.has(cursor) && level < 1000) {
+              seen.add(cursor); cursor = parents.get(cursor); level += 1
+            }
+            return level
+          }
+          targets.sort((left, right) => depth(left.sessionId) - depth(right.sessionId))
+        } catch { /* keep archive order when persistence cannot be listed */ }
         const job = await jobs.create({ workspaceId: inventory.workspaceId, workspaceTitle: inventory.workspaceTitle, title: inventory.title, targets, locale })
         sendJson(response, 202, { ok: true, job })
       } catch (error) {
         if (error instanceof DeleteError || error instanceof InventoryError) { fail(response, error.status, error.code, error.message); return }
+        if (error?.code === 'SELF_REMOVAL_PENDING') { fail(response, 409, error.code, error.message); return }
         ctx.logger.error(`archived-session-cleaner: could not start bulk job: ${errorText(error)}`)
         fail(response, 500, 'JOB_START_FAILED', 'Could not save the bulk cleanup job. Nothing was deleted.')
       }
@@ -839,6 +1033,80 @@ export function apply(ctx) {
       }
     },
   }), 'archived-session-cleaner.jobs-list-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: JOBS_CONTROL_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 64 * 1024)
+        if (body.action !== 'retry' && body.action !== 'cancel') throw new DeleteError(400, 'INVALID_JOB_ACTION', 'Job action must be retry or cancel.')
+        const job = body.action === 'retry' ? await jobs.retry(body.jobId, body.targetIds) : await jobs.cancel(body.jobId)
+        if (job === undefined) throw new DeleteError(404, 'JOB_NOT_FOUND', 'That cleanup job is no longer available.')
+        sendJson(response, 200, { ok: true, job })
+      } catch (error) {
+        if (error instanceof DeleteError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: job control failed: ${errorText(error)}`)
+        fail(response, 500, 'JOB_CONTROL_FAILED', 'Could not change this cleanup job.')
+      }
+    },
+  }), 'archived-session-cleaner.jobs-control-route')
+
+  const maintenanceView = async () => {
+    const host = await hostPromise
+    const pending = [...deletion.pendingMaintenance.keys()]
+    if (pending.length === 0) await deletion.retryMaintenance()
+    const reconciliation = await deletion.verifyDerived([...deletion.pendingMaintenance.keys()])
+    return {
+      jobs: jobs.list(), outstandingJobs: jobs.outstandingCount(),
+      index: host.referenceIndex.snapshotStatus(),
+      snapshots: await ledger.snapshotSummary(),
+      reconciliation: { ...reconciliation, pendingSessions: deletion.pendingMaintenance.size },
+      securityAvailable: keyProvider.cached !== undefined || ctx.get('credentials') !== undefined,
+    }
+  }
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: MAINTENANCE_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        await readJson(request, 16 * 1024)
+        sendJson(response, 200, { ok: true, maintenance: await maintenanceView() })
+      } catch (error) {
+        ctx.logger.error(`archived-session-cleaner: maintenance view failed: ${errorText(error)}`)
+        fail(response, 500, 'MAINTENANCE_FAILED', 'Could not read cleanup maintenance status.')
+      }
+    },
+  }), 'archived-session-cleaner.maintenance-route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact', path: MAINTENANCE_ACTION_ROUTE, auth: 'required',
+    handler: async (request, response) => {
+      if (request.method !== 'POST') { fail(response, 405, 'METHOD_NOT_ALLOWED', 'Use POST for this operation.', { allow: 'POST' }); return }
+      try {
+        const body = await readJson(request, 32 * 1024)
+        let result
+        if (body.action === 'migrate-snapshots') result = await ledger.migrateSnapshots({ rotate: false })
+        else if (body.action === 'rotate-key') result = await ledger.migrateSnapshots({ rotate: true })
+        else if (body.action === 'purge-snapshots') result = await ledger.purgeSnapshots(body.sessionId === undefined ? undefined : parseSessionId(body.sessionId))
+        else if (body.action === 'retry-maintenance') result = await deletion.retryMaintenance()
+        else if (body.action === 'expire-snapshots') {
+          await ledger.pruneExpired()
+          result = { expired: true }
+        } else throw new DeleteError(400, 'INVALID_MAINTENANCE_ACTION', 'Unknown maintenance action.')
+        if (typeof result?.failed === 'number' && result.failed > 0) {
+          fail(response, 409, 'MAINTENANCE_INCOMPLETE', 'Some snapshots could not be converted. Existing copies were kept; check credential availability and retry.')
+          return
+        }
+        sendJson(response, 200, { ok: true, result, maintenance: await maintenanceView() })
+      } catch (error) {
+        if (error instanceof DeleteError) { fail(response, error.status, error.code, error.message); return }
+        ctx.logger.error(`archived-session-cleaner: maintenance action failed: ${errorText(error)}`)
+        fail(response, 500, 'MAINTENANCE_ACTION_FAILED', 'Could not complete this maintenance action.')
+      }
+    },
+  }), 'archived-session-cleaner.maintenance-action-route')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: INDEX_STATUS_ROUTE, auth: 'required',
@@ -880,7 +1148,10 @@ export function apply(ctx) {
         const body = await readJson(request, 64 * 1024)
         if (body.action === 'update') {
           if (body.settings === null || typeof body.settings !== 'object' || Array.isArray(body.settings)) throw new DeleteError(400, 'INVALID_SETTINGS', 'settings must be an object.')
-          await settings.update(body.settings)
+          const saved = await settings.update(body.settings)
+          jobs.setRetentionDays(saved.jobRetentionDays)
+          jobs.pruneHistory().catch(() => {})
+          deletion.journal.pruneExpired(saved.jobRetentionDays).catch(() => {})
           void ledger.pruneExpired().catch(error => ctx.logger?.warn?.(`archived-session-cleaner: snapshot expiry skipped: ${String(error)}`))
         } else if (body.action !== 'get') throw new DeleteError(400, 'INVALID_SETTINGS_ACTION', 'Settings action must be get or update.')
         const keyAvailable = keyProvider.cached !== undefined || ctx.get('credentials') !== undefined

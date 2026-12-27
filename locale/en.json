@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Archived session cleanup",
-    "description": "Review and delete archived DSH sessions with their recorded files, related sessions, tasks, attachments, and optionally created plugins. Version 1.3 scopes bulk cleanup to the workspace it was opened from, runs durable resumable jobs, combines resources shared by selected sessions, indexes appended attachment-log frames incrementally, and verifies derived indexes. Configurable snapshots exclude sensitive paths and expire; shell and generated-folder discovery is best-effort. Never-captured originals cannot be restored and external effects cannot be undone."
+    "description": "Review and delete archived DSH sessions with recorded files, related conversations, tasks, attachments and optional plugins. Version 1.4 supports DSH 0.4 workspace environments and official permanent deletion, with truthful outcomes, operation checkpoints, atomic restore, safe ownership handoff, retry and queue controls, maintenance, encrypted snapshot migration and key rotation. Search indexes converge automatically under DSH. Shell discovery is best-effort; never-captured originals cannot be restored and external effects cannot be undone."
   }
 }

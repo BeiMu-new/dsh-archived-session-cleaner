@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, rm, appendFile, stat } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, appendFile, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
-import { SnapshotSettings, DEFAULT_POLICY, isSensitivePath, sanitizePolicy } from '../lib/policy.js'
+import { SnapshotSettings, SnapshotKeyProvider, DEFAULT_POLICY, isSensitivePath, sanitizePolicy, expiryDaysFor } from '../lib/policy.js'
 import { ArtifactLedger, fingerprint } from '../lib/ledger.js'
 import { scanWorkspaceTree, removeFileChecked, restoreOriginal } from '../lib/inventory.js'
 import { scanAttachmentFrames } from '../lib/mine.js'
@@ -152,4 +152,100 @@ test('generated directories require an unchanged complete digest before recursiv
   await rm(join(dir, 'out', 'nested', 'late.txt'))
   assert.equal((await removeFileChecked(entry, ledger.root)).removed, true)
   await assert.rejects(stat(join(dir, 'out')))
+})
+
+test('atomic restore preserves file metadata and leaves no temporary file behind', async t => {
+  const dir = await scratch(t)
+  const target = join(dir, 'original.txt')
+  await writeFile(target, 'original bytes')
+  const stamp = new Date('2025-01-02T03:04:05.000Z')
+  await utimes(target, stamp, stamp)
+  const ledger = new ArtifactLedger(join(dir, 'home'))
+  await ledger.recordIntent('meta', target, 'edit')
+  const entry = Object.values((await ledger.read('meta')).artifacts)[0]
+  await writeFile(target, 'replacement bytes')
+  await ledger.refresh('meta')
+  const afterFp = await fingerprint(target)
+  const result = await restoreOriginal({ sourceSession: 'meta', path: target, fingerprint: afterFp, snapshotFormat: entry.snapshotFormat, before: entry.before }, ledger)
+  assert.equal(result.removed, true)
+  assert.equal(await readFile(target, 'utf8'), 'original bytes')
+  const restored = await stat(target)
+  assert.equal(Math.trunc(restored.mtimeMs), Math.trunc(stamp.getTime()))
+  assert.equal(restored.mode & 0o777, entry.before.mode & 0o777)
+  assert.deepEqual((await readdir(dir)).filter(name => name.endsWith('.tmp')), [])
+  const again = await restoreOriginal({ sourceSession: 'meta', path: target, fingerprint: afterFp, snapshotFormat: 'plaintext', before: entry.before }, ledger)
+  assert.equal(again.removed, true)
+  assert.equal(again.alreadyRestored, true)
+})
+
+test('plaintext snapshots migrate to encrypted storage, resume key rotation, and purge without deleting observations', async t => {
+  const dir = await scratch(t)
+  const home = join(dir, 'home')
+  const credentials = {
+    record: undefined,
+    async readRecord() { return this.record === undefined ? undefined : structuredClone(this.record) },
+    async modifyRecord(key, mutate) {
+      const next = await mutate(this.record === undefined ? undefined : structuredClone(this.record))
+      if (next !== undefined) this.record = structuredClone(next)
+      return this.record === undefined ? undefined : structuredClone(this.record)
+    },
+  }
+  const settings = new SnapshotSettings(join(home, 'settings.json'))
+  const provider = new SnapshotKeyProvider({ get: name => name === 'credentials' ? credentials : undefined })
+  const ledger = new ArtifactLedger(home, undefined, { settings, keyProvider: provider })
+  const first = join(dir, 'first.txt')
+  const second = join(dir, 'second.txt')
+  await writeFile(first, 'first original')
+  await ledger.recordIntent('s1', first, 'edit')
+  const migrated = await ledger.migrateSnapshots()
+  assert.equal(migrated.failed, 0)
+  assert.equal(migrated.migrated, 1)
+  assert.equal(Object.values((await ledger.read('s1')).artifacts)[0].snapshotFormat, 'encrypted')
+  await assert.rejects(stat(ledger.snapshotFile('s1', first)))
+  await writeFile(second, 'second original')
+  await ledger.recordIntent('s1', second, 'edit')
+  const rotated = await provider.rotateKey()
+  assert.notDeepEqual(rotated.previous, rotated.current)
+  const installed = credentials.record.payload.key
+  const resumed = await provider.rotateKey()
+  assert.equal(credentials.record.payload.key, installed, 'an interrupted rotation resumes the same key pair')
+  assert.deepEqual(resumed.current, rotated.current)
+  assert.equal(Buffer.compare(await ledger.readSnapshot('s1', first, 'encrypted'), Buffer.from('first original')), 0)
+  const result = await ledger.migrateSnapshots({ rotate: true })
+  assert.equal(result.failed, 0)
+  assert.equal(result.finalized, true)
+  assert.equal(result.migrated, 2)
+  assert.equal(credentials.record.payload.previous, undefined)
+  assert.equal(await readFile(second, 'utf8'), 'second original')
+  assert.equal(Buffer.compare(await ledger.readSnapshot('s1', second, 'encrypted'), Buffer.from('second original')), 0)
+  const usage = await ledger.snapshotSummary()
+  assert.equal(usage.encrypted, 2)
+  assert.equal(usage.plaintext, 0)
+  assert.ok(usage.bytes >= 28)
+  const purged = await ledger.purgeSnapshots('s1')
+  assert.equal(purged.purged, 1)
+  assert.equal(Object.values((await ledger.read('s1')).artifacts).every(entry => entry.snapshotExpired === true && entry.snapshotBytes === undefined), true)
+  await assert.rejects(stat(ledger.encryptedSnapshotFile('s1', second)))
+})
+
+test('workspace retention overrides expire short-lived snapshots while keeping longer ones', async t => {
+  const dir = await scratch(t)
+  const settings = new SnapshotSettings(join(dir, 'home', 'settings.json'))
+  await settings.update({ expiryDays: 3, workspaceRetentionDays: { long: 30, short: 1 } })
+  const policy = await settings.get()
+  assert.equal(expiryDaysFor(policy, 'long'), 30)
+  assert.equal(expiryDaysFor(policy, 'short'), 1)
+  const ledger = new ArtifactLedger(join(dir, 'home'), undefined, { settings })
+  ledger.workspaceOf = id => id === 's-long' ? 'long' : 'short'
+  ledger.expiryDaysFor = (id, current) => expiryDaysFor(current, ledger.workspaceOf(id))
+  const long = join(dir, 'long.txt')
+  const short = join(dir, 'short.txt')
+  await writeFile(long, 'keep')
+  await writeFile(short, 'expire')
+  await ledger.recordIntent('s-long', long, 'edit')
+  await ledger.recordIntent('s-short', short, 'edit')
+  await ledger.pruneExpired(Date.now() + 2 * 86400000)
+  assert.ok((await ledger.read('s-long')).snapshotBytes > 0)
+  assert.equal((await ledger.read('s-short')).snapshotBytes, 0)
+  assert.equal(Object.values((await ledger.read('s-short')).artifacts)[0].snapshotExpired, true)
 })

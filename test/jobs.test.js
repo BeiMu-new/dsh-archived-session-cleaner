@@ -68,13 +68,89 @@ test('an interrupted processing manifest is reloaded and retried after a fresh m
   assert.deepEqual(calls, [{ sessionId: 's1', selectedIds: ['opaque'], workspaceId: 'ws', alreadyDeleted: [] }])
 })
 
-test('pending derived-index reconciliation marks a completed job with warnings', async t => {
+test('provider-managed search reconciliation is informational and does not mark cleanup incomplete', async t => {
   const dir = await scratch(t)
-  const jobs = new DurableBulkJobs(dir, async sessionId => ({ sessionId, alreadyDeleted: false, removed: {}, skipped: [], warnings: ['RECONCILIATION_PENDING'], reconciliation: { search: 'pending', projection: 'verified' } }))
+  const jobs = new DurableBulkJobs(dir, async sessionId => ({ sessionId, alreadyDeleted: false, removed: { files: 1 }, skipped: [], warnings: [], reconciliation: { search: 'automatic', projection: 'verified' } }))
   t.after(() => jobs.close())
   const job = await jobs.create({ workspaceId: 'ws', targets: [{ sessionId: 's1', title: 'One', selectedIds: [] }] })
   await jobs.whenIdle()
   const final = jobs.get(job.id)
-  assert.equal(final.status, 'completed_with_warnings')
-  assert.equal(final.summary.pendingReconciliation, 1)
+  assert.equal(final.status, 'completed')
+  assert.equal(final.summary.pendingReconciliation, undefined)
+  assert.equal(final.targets[0].result.reconciliation.search, 'automatic')
+  assert.deepEqual(final.targets[0].result.warnings, [])
+})
+
+test('failed targets can be retried explicitly while completed results stay untouched', async t => {
+  const dir = await scratch(t)
+  let attempts = 0
+  const jobs = new DurableBulkJobs(dir, async (sessionId, selectedIds, workspaceId, alreadyDeleted, options) => {
+    if (sessionId === 'bad' && attempts++ === 0) throw Object.assign(new Error('writer still open'), { code: 'SESSION_LIVE' })
+    if (sessionId === 'bad') assert.ok(options.operationKey.endsWith(':bad'))
+    return { sessionId, removed: { files: sessionId === 'good' ? 1 : 0, tasks: sessionId === 'bad' ? 1 : 0 }, skipped: [], warnings: [] }
+  })
+  t.after(() => jobs.close())
+  const job = await jobs.create({ workspaceId: 'ws', targets: [
+    { sessionId: 'good', title: 'Good', selectedIds: ['a'] },
+    { sessionId: 'bad', title: 'Bad', selectedIds: ['b'] },
+  ] })
+  await jobs.whenIdle()
+  const failed = jobs.get(job.id)
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.targets[1].error.code, 'SESSION_LIVE')
+  assert.equal(failed.targets[1].attempts, 1)
+  await jobs.retry(job.id)
+  await jobs.whenIdle()
+  const retried = jobs.get(job.id)
+  assert.equal(retried.status, 'completed')
+  assert.equal(retried.targets[0].result.removed.files, 1)
+  assert.equal(retried.targets[1].result.removed.tasks, 1)
+  assert.equal(retried.targets[1].attempts, 2)
+  assert.equal(attempts, 2)
+})
+
+test('cancelling marks pending targets cancelled, keeps completed ones, and blocks new jobs while sealed', async t => {
+  const dir = await scratch(t)
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const started = []
+  const jobs = new DurableBulkJobs(dir, async sessionId => {
+    started.push(sessionId)
+    if (sessionId === 'one') await gate
+    return { sessionId, removed: {}, skipped: [], warnings: [] }
+  })
+  t.after(() => jobs.close())
+  const job = await jobs.create({ workspaceId: 'ws', targets: [
+    { sessionId: 'one', title: 'One', selectedIds: [] },
+    { sessionId: 'two', title: 'Two', selectedIds: [] },
+    { sessionId: 'three', title: 'Three', selectedIds: [] },
+  ] })
+  while (started.length === 0) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.equal(jobs.sealForSelfRemoval(), false)
+  const cancelling = await jobs.cancel(job.id)
+  assert.equal(cancelling.targets[1].status, 'cancelled')
+  assert.equal(cancelling.targets[2].status, 'cancelled')
+  release()
+  await jobs.whenIdle()
+  const final = jobs.get(job.id)
+  assert.equal(final.status, 'cancelled')
+  assert.deepEqual(final.targets.map(target => target.status), ['completed', 'cancelled', 'cancelled'])
+  assert.deepEqual(started, ['one'])
+  assert.equal(jobs.sealForSelfRemoval(), true)
+  await assert.rejects(jobs.create({ workspaceId: 'ws', targets: [] }), error => error.code === 'SELF_REMOVAL_PENDING')
+  jobs.unseal()
+})
+
+test('finished job history honours configurable retention', async t => {
+  const dir = await scratch(t)
+  let clock = 1_000_000
+  const first = new DurableBulkJobs(dir, async sessionId => ({ sessionId, removed: {}, skipped: [], warnings: [] }), undefined, { now: () => clock, retentionDays: 3 })
+  const job = await first.create({ workspaceId: 'ws', targets: [{ sessionId: 'one', title: 'One', selectedIds: [] }] })
+  await first.whenIdle()
+  first.close()
+  clock += 4 * 86400000
+  const second = new DurableBulkJobs(dir, async () => { throw new Error('not used') }, undefined, { now: () => clock, retentionDays: 3 })
+  t.after(() => second.close())
+  await second.init()
+  assert.equal(second.get(job.id), undefined)
 })

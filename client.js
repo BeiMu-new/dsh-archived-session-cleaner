@@ -12,9 +12,12 @@ window.__ModuleLoader__.load({
     const JOBS_START_ROUTE = '/archived-session-cleaner/jobs-start'
     const JOBS_STATUS_ROUTE = '/archived-session-cleaner/jobs-status'
     const JOBS_LIST_ROUTE = '/archived-session-cleaner/jobs-list'
+    const JOBS_CONTROL_ROUTE = '/archived-session-cleaner/jobs-control'
     const INDEX_STATUS_ROUTE = '/archived-session-cleaner/index-status'
     const INDEX_CONTROL_ROUTE = '/archived-session-cleaner/index-control'
     const SETTINGS_ROUTE = '/archived-session-cleaner/settings'
+    const MAINTENANCE_ROUTE = '/archived-session-cleaner/maintenance'
+    const MAINTENANCE_ACTION_ROUTE = '/archived-session-cleaner/maintenance-action'
     const INVENTORY_TIMEOUT_MS = 90000
     const DELETE_TIMEOUT_MS = 180000
     const ARCHIVE_LIST_TIMEOUT_MS = 60000
@@ -130,16 +133,12 @@ window.__ModuleLoader__.load({
         'bulk.age7': 'Last 7 days',
         'bulk.age30': 'Last 30 days',
         'bulk.age90': 'Last 90 days',
-        'bulk.flagLabel': 'Recorded signals',
+        'bulk.flagLabel': 'Inventory signals',
         'bulk.flagAll': 'All archived sessions',
-        'bulk.flagTracked': 'With tracked artifacts',
-        'bulk.flagWarnings': 'With review flags',
         'bulk.rangeFrom': 'From #',
         'bulk.rangeTo': 'To #',
         'bulk.selectRange': 'Select displayed range',
         'bulk.dateUnknown': 'date unavailable',
-        'bulk.trackedTag': 'tracked artifacts',
-        'bulk.warningTag': 'review flags',
         'bulk.indexTitle': 'Attachment sharing index',
         'bulk.indexIdle': 'Ready · {completed} logs checked',
         'bulk.indexScanning': 'Checking {current} of {total} logs · {percent}%',
@@ -219,6 +218,7 @@ window.__ModuleLoader__.load({
         'bulk.footerRetry': 'Retry uses the same session and artifact selections; already-removed items are not processed twice.',
         'bulk.notice.warningTitle': 'Bulk cleanup needs attention',
         'bulk.notice.deletedOne': 'Archived session deleted.',
+        'bulk.notice.cancelled': 'Cleanup cancelled. Completed results were kept.',
         'bulk.notice.deletedMany': '{count} archived sessions deleted.',
         'bulk.notice.alreadyDeletedOne': 'The archived session was already deleted.',
         'bulk.notice.alreadyDeletedMany': '{count} archived sessions were already deleted.',
@@ -236,6 +236,50 @@ window.__ModuleLoader__.load({
         'error.workspaceRequired': 'Open batch cleanup from an archived conversation inside a workspace.',
         'error.workspaceScope': 'The workspace changed or a selected session is no longer archived in it. Nothing outside the workspace is accepted; reopen the list.',
         'error.jobStartFailed': 'Could not save the durable cleanup job. Refresh the job list or try again.',
+        'error.descendantsNotSelected': 'DSH deletes an archived root together with all of its child conversations. Go back and select every related conversation in this review, or keep the parent.',
+        'error.relatedSessionLive': 'This related conversation must be deleted together with its archived root. Select the root instead.',
+        'error.sessionReleaseTimeout': 'DSH could not release this session’s live handles in time. Stop its active work, then retry.',
+        'error.sessionDeleteFailed': 'DSH did not confirm deletion of the archived session. Completed internal steps are checkpointed; retry to finish, or check that no other process holds the session.',
+        'notice.reconciliationInfo': 'DSH search indexes are disposable and reconcile automatically in the background. They are not counted as failed cleanup.',
+        'bulk.indexDeferred': 'Deferred while cleanup or an active turn is running; indexing resumes automatically',
+        'bulk.flagTracked': 'With removable or restorable items',
+        'bulk.flagWarnings': 'With protected or review items',
+        'bulk.trackedTag': 'real removable/restorable items',
+        'bulk.warningTag': 'protected/review items',
+        'bulk.jobCancelled': 'Cancelled',
+        'bulk.jobRetryFailed': 'Retry failed ({count})',
+        'bulk.jobCancelQueued': 'Cancel pending ({count})',
+        'bulk.jobRetrying': 'Requeuing failed targets…',
+        'bulk.jobCancelRequested': 'Cancel requested. The current target will finish its active operation; pending targets will not start.',
+        'bulk.jobAttempts': 'attempts: {count}',
+        'bulk.jobOutcome': 'Outcome',
+        'bulk.settingsJobRetention': 'Keep finished job history for (days)',
+        'bulk.settingsWorkspaceExpiry': 'Snapshot retention for this workspace (days, blank = default)',
+        'maintenance.title': 'Cleanup maintenance',
+        'maintenance.jobs': 'Jobs and queue',
+        'maintenance.noJobs': 'No saved cleanup jobs.',
+        'maintenance.index': 'Attachment index',
+        'maintenance.snapshots': 'Snapshot storage',
+        'maintenance.snapshotCounts': '{sessions} sessions · {plaintext} plaintext · {encrypted} encrypted · {bytes}',
+        'maintenance.snapshotExpired': '{count} snapshot session(s) are past their retention period.',
+        'maintenance.migrate': 'Encrypt plaintext snapshots',
+        'maintenance.rotate': 'Rotate encryption key and re-encrypt',
+        'maintenance.purge': 'Purge all captured snapshots',
+        'maintenance.purgeConfirm': 'Purge every captured snapshot? Observation ledgers remain, but captured originals will no longer be restorable.',
+        'maintenance.expire': 'Expire snapshots now',
+        'maintenance.retry': 'Retry deferred cache cleanup',
+        'maintenance.reconciliation': 'Derived indexes',
+        'maintenance.projectionVerified': 'Projection cache verified.',
+        'maintenance.projectionPending': 'Projection cache cleanup deferred for {count} session(s). Durable sessions were already removed.',
+        'maintenance.projectionPendingLabel': 'Projection cleanup pending: {count}',
+        'maintenance.searchAutomatic': 'DSH sessionSearch reconciles automatically; no manual or plugin-side index edits are needed.',
+        'maintenance.searchDisabled': 'DSH content search is disabled in this profile.',
+        'maintenance.securityUnavailable': 'DSH Credentials is unavailable; encryption and key rotation cannot run.',
+        'maintenance.busy': 'Running maintenance action…',
+        'maintenance.done': 'Maintenance action completed.',
+        'maintenance.failed': 'Maintenance action did not complete. Existing snapshots were kept whenever possible.',
+        'maintenance.refresh': 'Refresh',
+        'maintenance.migrated': 'Processed {count} snapshot(s).',
       },
       zh: {
         'menu.delete': '删除已归档会话…',
@@ -343,16 +387,12 @@ window.__ModuleLoader__.load({
         'bulk.age7': '最近 7 天',
         'bulk.age30': '最近 30 天',
         'bulk.age90': '最近 90 天',
-        'bulk.flagLabel': '已记录信号',
+        'bulk.flagLabel': '清单信号',
         'bulk.flagAll': '所有已归档会话',
-        'bulk.flagTracked': '有已跟踪的产物',
-        'bulk.flagWarnings': '有需要复核的标记',
         'bulk.rangeFrom': '起始序号 #',
         'bulk.rangeTo': '结束序号 #',
         'bulk.selectRange': '选择当前显示范围',
         'bulk.dateUnknown': '日期不可用',
-        'bulk.trackedTag': '已跟踪产物',
-        'bulk.warningTag': '待复核标记',
         'bulk.indexTitle': '附件共享索引',
         'bulk.indexIdle': '就绪 · 已检查 {completed} 份日志',
         'bulk.indexScanning': '正在检查第 {current} / {total} 份日志 · {percent}%',
@@ -432,6 +472,7 @@ window.__ModuleLoader__.load({
         'bulk.footerRetry': '重试会沿用相同的会话和项目选择；已移除的项目不会重复处理。',
         'bulk.notice.warningTitle': '批量清理需要留意',
         'bulk.notice.deletedOne': '已删除归档会话。',
+        'bulk.notice.cancelled': '清理已取消；已完成会话的结果仍然保留。',
         'bulk.notice.deletedMany': '已删除 {count} 个已归档会话。',
         'bulk.notice.alreadyDeletedOne': '该已归档会话此前已被删除。',
         'bulk.notice.alreadyDeletedMany': '{count} 个已归档会话此前已被删除。',
@@ -449,6 +490,50 @@ window.__ModuleLoader__.load({
         'error.workspaceRequired': '请从某个工作区中的已归档会话打开批量清理。',
         'error.workspaceScope': '工作区已变化，或所选会话已不再归档于其中。Host 不会接受此工作区之外的会话；请重新打开列表。',
         'error.jobStartFailed': '无法保存持久清理任务。请刷新任务列表或重试。',
+        'error.descendantsNotSelected': 'DSH 删除已归档的根会话时会同时删除其所有子对话。请返回并选上所有相关对话，或保留此根会话。',
+        'error.relatedSessionLive': '此相关会话只能随其已归档的根会话一起删除。请改为选择根会话。',
+        'error.sessionReleaseTimeout': 'DSH 未能在时限内释放此会话的打开句柄。请停止其活动工作后重试。',
+        'error.sessionDeleteFailed': 'DSH 尚未确认删除此归档会话。已完成的内部步骤已有检查点；请重试完成，或确认没有其他进程占用该会话。',
+        'notice.reconciliationInfo': 'DSH 搜索索引是可重建的派生数据，会在后台自动核对；不会计入清理失败。',
+        'bulk.indexDeferred': '清理任务或对话回合运行期间自动延后，空闲后恢复索引',
+        'bulk.flagTracked': '有确实可移除或恢复的项目',
+        'bulk.flagWarnings': '有受保护或需复核的项目',
+        'bulk.trackedTag': '可实际移除/恢复的项目',
+        'bulk.warningTag': '受保护/需复核的项目',
+        'bulk.jobCancelled': '已取消',
+        'bulk.jobRetryFailed': '重试失败项（{count}）',
+        'bulk.jobCancelQueued': '取消待处理项（{count}）',
+        'bulk.jobRetrying': '正在重新排队失败项…',
+        'bulk.jobCancelRequested': '已请求取消。当前会话会完成正在执行的操作；其余待处理会话不会开始。',
+        'bulk.jobAttempts': '尝试次数：{count}',
+        'bulk.jobOutcome': '结果',
+        'bulk.settingsJobRetention': '已完成任务历史保留天数',
+        'bulk.settingsWorkspaceExpiry': '此工作区的快照保留天数（留空则使用默认值）',
+        'maintenance.title': '清理维护中心',
+        'maintenance.jobs': '任务与队列',
+        'maintenance.noJobs': '没有保存的清理任务。',
+        'maintenance.index': '附件索引',
+        'maintenance.snapshots': '快照存储',
+        'maintenance.snapshotCounts': '{sessions} 个会话 · 明文 {plaintext} · 加密 {encrypted} · {bytes}',
+        'maintenance.snapshotExpired': '{count} 个会话的快照已超过保留期限。',
+        'maintenance.migrate': '将明文快照迁移为加密存储',
+        'maintenance.rotate': '轮换密钥并重新加密快照',
+        'maintenance.purge': '清除全部已捕获快照',
+        'maintenance.purgeConfirm': '要清除全部已捕获的快照吗？观察记录仍会保留，但被捕获的原版将无法恢复。',
+        'maintenance.expire': '立即清理过期快照',
+        'maintenance.retry': '重试延后的缓存清理',
+        'maintenance.reconciliation': '派生索引',
+        'maintenance.projectionVerified': '投影缓存已核验。',
+        'maintenance.projectionPending': '{count} 个会话的投影缓存清理已延后；持久会话本身已被移除。',
+        'maintenance.projectionPendingLabel': '待清理投影缓存：{count}',
+        'maintenance.searchAutomatic': 'DSH sessionSearch 会自动核对；无需手动或由插件修改搜索索引。',
+        'maintenance.searchDisabled': '当前配置已停用 DSH 内容搜索。',
+        'maintenance.securityUnavailable': 'DSH Credentials 当前不可用，无法加密或轮换密钥。',
+        'maintenance.busy': '正在执行维护操作…',
+        'maintenance.done': '维护操作已完成。',
+        'maintenance.failed': '维护操作未完成；只要可能，现有快照均已保留。',
+        'maintenance.refresh': '刷新',
+        'maintenance.migrated': '已处理 {count} 个快照。',
       },
     }
 
@@ -457,6 +542,10 @@ window.__ModuleLoader__.load({
       SESSION_LIVE: 'error.sessionLive',
       SESSION_ACTIVE: 'error.sessionActive',
       SESSION_CLOSE_FAILED: 'error.sessionCloseFailed',
+      SESSION_RELEASE_TIMEOUT: 'error.sessionReleaseTimeout',
+      SESSION_DELETE_FAILED: 'error.sessionDeleteFailed',
+      RELATED_SESSION_LIVE: 'error.relatedSessionLive',
+      DESCENDANTS_NOT_SELECTED: 'error.descendantsNotSelected',
       UNSUPPORTED_STORAGE: 'error.unsupportedStorage',
       CACHE_CLEANUP_FAILED: 'error.cacheCleanupFailed',
       FILE_CLEANUP_FAILED: 'error.fileCleanupFailed',
@@ -1995,6 +2084,9 @@ window.__ModuleLoader__.load({
           updatedAt: typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) ? item.updatedAt : 0,
           hasTracked: item.hasTracked === true,
           hasWarnings: item.hasWarnings === true,
+          removableCount: typeof item.removableCount === 'number' ? item.removableCount : null,
+          reviewCount: typeof item.reviewCount === 'number' ? item.reviewCount : null,
+          summaryState: item.summaryState === 'exact' ? 'exact' : 'ledger',
           order: typeof item.order === 'number' && Number.isFinite(item.order) ? item.order : sessions.length,
         })
       }
@@ -2086,10 +2178,12 @@ window.__ModuleLoader__.load({
       let succeeded = 0
       let alreadyDeleted = 0
       let failed = 0
+      let cancelled = 0
       let sessionsWithWarnings = 0
       let pendingRestart = false
       let warningCount = 0
       for (const result of results) {
+        if (result !== null && typeof result === 'object' && result.status === 'cancelled') { cancelled += 1; continue }
         if (result !== null && typeof result === 'object' && result.ok === true) {
           succeeded += 1
           if (result.alreadyDeleted === true) alreadyDeleted += 1
@@ -2117,6 +2211,7 @@ window.__ModuleLoader__.load({
         failed,
         sessionsWithWarnings,
         pendingRestart,
+        cancelled,
         removed,
         skipped: summarizeSkipped(skippedEntries),
         warningCount,
@@ -2508,10 +2603,11 @@ window.__ModuleLoader__.load({
 
             const removed = parseRemoved(payload.removed)
             const skipped = summarizeSkipped(payload.skipped)
-            const warningCount = Array.isArray(payload.warnings) ? payload.warnings.length : 0
             const pendingRestart = payload.pendingRestart === true
             const alreadyDeleted = payload.alreadyDeleted === true
-            const partial = skipped.total > 0 || warningCount > 0
+            // Host warnings are deduplicated skipped-artifact codes. Derived
+            // search reconciliation is informational and never a partial result.
+            const partial = skipped.total > 0
             const refresh = await refreshSerially(token, 2)
             if (refresh.stale) return
             const warning = partial || refresh.failed
@@ -2523,7 +2619,8 @@ window.__ModuleLoader__.load({
               refreshFailed: refresh.failed,
               removed,
               skipped,
-              warningCount,
+              warningCount: 0,
+              reconciliationInfo: payload.reconciliation !== undefined && payload.reconciliation !== null,
             })
           } finally {
             clearTimeout(timeout)
@@ -2565,6 +2662,10 @@ window.__ModuleLoader__.load({
         secureStorageAvailable: false,
         settingsBusy: false,
         settingsMessage: null,
+        maintenance: null,
+        maintenanceBusy: false,
+        maintenanceMessage: null,
+        jobControlBusy: false,
         errorCode: null,
         errorDetail: '',
         errorScope: null,
@@ -2579,6 +2680,7 @@ window.__ModuleLoader__.load({
       let noticeTimer
       let indexTimer
       let jobTimer
+      let maintenanceTimer
       const listeners = new Set()
 
       const publish = (patch) => {
@@ -2607,6 +2709,7 @@ window.__ModuleLoader__.load({
       const clearPolling = () => {
         if (indexTimer !== undefined) { clearTimeout(indexTimer); indexTimer = undefined }
         if (jobTimer !== undefined) { clearTimeout(jobTimer); jobTimer = undefined }
+        if (maintenanceTimer !== undefined) { clearTimeout(maintenanceTimer); maintenanceTimer = undefined }
       }
 
       const isCurrent = (token) => !disposed && token === generation
@@ -2676,19 +2779,35 @@ window.__ModuleLoader__.load({
         } finally { clearTimeout(timer) }
       }
 
-      const terminalJob = job => ['completed', 'completed_with_warnings', 'failed'].includes(job?.status)
+      const terminalJob = job => ['completed', 'completed_with_warnings', 'failed', 'cancelled'].includes(job?.status)
 
       const summarizeJob = job => summarizeBulkResults({
-        results: job.targets.map(target => target.status === 'completed' ? { ok: true, ...(target.result || {}) } : { ok: false, error: target.error || { code: 'JOB_INCOMPLETE' } }),
+        results: job.targets.map(target => target.status === 'completed'
+          ? { ok: true, ...(target.result || {}) }
+          : target.status === 'cancelled' ? { status: 'cancelled' } : { ok: false, error: target.error || { code: 'JOB_INCOMPLETE' } }),
         summary: job.summary || {},
       })
+
+      const refreshMaintenance = async (token) => {
+        if (!isCurrent(token)) return
+        try {
+          const payload = await postAux(MAINTENANCE_ROUTE, {}, 20000)
+          if (isCurrent(token)) {
+            publish({ maintenance: payload.maintenance })
+            if (maintenanceTimer !== undefined) { clearTimeout(maintenanceTimer); maintenanceTimer = undefined }
+            if (payload.maintenance?.outstandingJobs > 0 && state.target !== null) {
+              maintenanceTimer = setTimeout(() => { maintenanceTimer = undefined; void refreshMaintenance(token) }, 1200)
+            }
+          }
+        } catch { /* maintenance status is advisory and retryable */ }
+      }
 
       const finishJob = async (token, job) => {
         const summary = summarizeJob(job)
         const refresh = await refreshSerially(token, 2)
         if (refresh.stale || !isCurrent(token)) return
-        const warning = summary.failed > 0 || summary.sessionsWithWarnings > 0 || summary.skipped.total > 0 || refresh.failed || job.summary?.pendingReconciliation > 0
-        showNotice({ bulk: true, kind: warning ? 'warning' : 'success', ...summary, pendingReconciliation: job.summary?.pendingReconciliation || 0, refreshFailed: refresh.failed })
+        const warning = summary.failed > 0 || summary.sessionsWithWarnings > 0 || summary.skipped.total > 0 || refresh.failed
+        showNotice({ bulk: true, kind: warning ? 'warning' : 'success', ...summary, reconciliationInfo: job.summary?.completed > 0, refreshFailed: refresh.failed })
       }
 
       const pollJob = async (token, jobId) => {
@@ -2725,6 +2844,7 @@ window.__ModuleLoader__.load({
           const payload = await postAux(SETTINGS_ROUTE, { action: 'get' }, 15000)
           if (isCurrent(token)) publish({ settings: payload.settings, secureStorageAvailable: payload.secureStorageAvailable === true })
         } catch { /* settings remain unavailable; core cleanup still works */ }
+        void refreshMaintenance(token)
         try {
           const payload = await postAux(JOBS_LIST_ROUTE, {}, 15000)
           if (!isCurrent(token) || state.target === null) return
@@ -3253,8 +3373,54 @@ window.__ModuleLoader__.load({
           try {
             const payload = await postAux(SETTINGS_ROUTE, { action: 'update', settings: draft }, 30000)
             if (state.target !== null) publish({ settings: payload.settings, secureStorageAvailable: payload.secureStorageAvailable === true, settingsBusy: false, settingsMessage: 'saved' })
+            void refreshMaintenance(generation)
           } catch {
             if (state.target !== null) publish({ settingsBusy: false, settingsMessage: 'failed' })
+          }
+        },
+        async controlJob(action, targetIds) {
+          if (disposed || state.target === null || state.job === null || state.jobControlBusy === true || !['retry', 'cancel'].includes(action)) return
+          const jobId = state.job.id
+          publish({ jobControlBusy: true, jobError: false })
+          try {
+            const payload = await postAux(JOBS_CONTROL_ROUTE, { jobId, action, ...(Array.isArray(targetIds) ? { targetIds } : {}) }, 30000)
+            if (!isCurrent(generation) || state.target === null) return
+            publish({ job: payload.job, jobControlBusy: false, jobError: false })
+            if (!terminalJob(payload.job)) {
+              clearPolling()
+              await pollJob(generation, payload.job.id)
+            }
+            void refreshMaintenance(generation)
+          } catch {
+            if (isCurrent(generation) && state.target !== null) publish({ jobControlBusy: false, jobError: true })
+          }
+        },
+        async maintenanceAction(action, sessionId) {
+          if (disposed || state.target === null || state.maintenanceBusy === true) return
+          publish({ maintenanceBusy: true, maintenanceMessage: null })
+          try {
+            const payload = await postAux(MAINTENANCE_ACTION_ROUTE, { action, ...(typeof sessionId === 'string' ? { sessionId } : {}) }, 10 * 60 * 1000)
+            if (!isCurrent(generation) || state.target === null) return
+            publish({ maintenance: payload.maintenance, maintenanceBusy: false, maintenanceMessage: 'done' })
+          } catch {
+            if (isCurrent(generation) && state.target !== null) publish({ maintenanceBusy: false, maintenanceMessage: 'failed' })
+            void refreshMaintenance(generation)
+          }
+        },
+        async refreshMaintenance() {
+          if (disposed || state.target === null) return
+          await refreshMaintenance(generation)
+        },
+        async controlMaintenanceJob(jobId, action) {
+          if (disposed || state.target === null || state.maintenanceBusy === true || typeof jobId !== 'string' || !['retry', 'cancel'].includes(action)) return
+          publish({ maintenanceBusy: true, maintenanceMessage: null })
+          try {
+            await postAux(JOBS_CONTROL_ROUTE, { jobId, action }, 30000)
+            if (!isCurrent(generation) || state.target === null) return
+            const payload = await postAux(MAINTENANCE_ROUTE, {}, 20000)
+            if (isCurrent(generation) && state.target !== null) publish({ maintenance: payload.maintenance, maintenanceBusy: false, maintenanceMessage: 'done' })
+          } catch {
+            if (isCurrent(generation) && state.target !== null) publish({ maintenanceBusy: false, maintenanceMessage: 'failed' })
           }
         },
         dismissNotice() {
@@ -3543,10 +3709,7 @@ window.__ModuleLoader__.load({
         if (notice.skipped.omitted > 0) codes.push(`+${notice.skipped.omitted}`)
         paragraphs.push({ key: 'skipped', text: `${t('notice.notRemoved')} — ${codes.join(', ')}`, meta: true })
       }
-      if (warning && notice.warningCount > 0) {
-        paragraphs.push({ key: 'warnings', text: t('notice.countItem', { label: t('notice.warnings'), count: notice.warningCount }), meta: true })
-      }
-      if (notice.pendingReconciliation > 0) paragraphs.push({ key: 'reconcile', text: t('bulk.jobPendingReconciliation', { count: notice.pendingReconciliation }), meta: true })
+      if (notice.reconciliationInfo) paragraphs.push({ key: 'reconcile', text: t('notice.reconciliationInfo'), meta: true })
       if (notice.pendingRestart) paragraphs.push({ key: 'restart', text: t('notice.pendingRestart') })
 
       return h('div', {
@@ -3577,6 +3740,7 @@ window.__ModuleLoader__.load({
       const warning = notice.kind === 'warning'
       let title
       if (warning) title = t('bulk.notice.warningTitle')
+      else if (notice.succeeded === 0 && (notice.cancelled || 0) > 0) title = t('bulk.notice.cancelled')
       else if (notice.succeeded > 0 && notice.alreadyDeleted === notice.succeeded) {
         title = t(notice.succeeded === 1 ? 'bulk.notice.alreadyDeletedOne' : 'bulk.notice.alreadyDeletedMany', { count: notice.succeeded })
       } else {
@@ -3588,6 +3752,7 @@ window.__ModuleLoader__.load({
           t('notice.countItem', { label: t('bulk.count.completed'), count: notice.succeeded }),
           t('notice.countItem', { label: t('bulk.count.failed'), count: notice.failed }),
           t('notice.countItem', { label: t('bulk.count.warningSessions'), count: notice.sessionsWithWarnings }),
+          ...((notice.cancelled || 0) > 0 ? [t('notice.countItem', { label: t('bulk.jobCancelled'), count: notice.cancelled })] : []),
         ]
         paragraphs.push({ key: 'summary', text: counts.join(' · ') })
       }
@@ -3614,9 +3779,7 @@ window.__ModuleLoader__.load({
         if (notice.failedOmitted > 0) codes.push(`+${notice.failedOmitted}`)
         paragraphs.push({ key: 'failed', text: `${t('bulk.count.failed')} — ${codes.join(', ')}`, meta: true })
       }
-      if (warning && notice.warningCount > 0) {
-        paragraphs.push({ key: 'warnings', text: t('notice.countItem', { label: t('notice.warnings'), count: notice.warningCount }), meta: true })
-      }
+      if (notice.reconciliationInfo) paragraphs.push({ key: 'reconcile', text: t('notice.reconciliationInfo'), meta: true })
       if (notice.pendingRestart) paragraphs.push({ key: 'restart', text: t('notice.pendingRestart') })
       return h('div', {
         className: `dsh-asc-notice dsh-asc-notice-${notice.kind}`,
@@ -3719,12 +3882,13 @@ window.__ModuleLoader__.load({
       let message
       if (status.state === 'scanning') message = t('bulk.indexScanning', { current: completed + 1, total: Math.max(total, completed + 1), percent })
       else if (status.state === 'paused' || status.paused) message = t('bulk.indexPaused', { completed, pending: Number(status.pending) || 0 })
+      else if (status.state === 'deferred' || status.deferred) message = t('bulk.indexDeferred')
       else message = t('bulk.indexIdle', { completed })
       return h('div', { className: 'dsh-asc-v13-panel' },
         h('div', { className: 'dsh-asc-v13-actions' },
           h('strong', null, t('bulk.indexTitle')),
           h('span', { role: 'status', 'aria-live': 'polite' }, message),
-          (status.state === 'scanning' || status.paused) && h('button', {
+          (status.state === 'scanning' || status.state === 'deferred' || status.state === 'paused' || status.paused || status.deferred) && h('button', {
             type: 'button', className: 'dsh-asc-button dsh-asc-v13-small',
             onClick: () => controller.controlIndex(status.paused ? 'resume' : 'pause'),
           }, t(status.paused ? 'bulk.resumeIndex' : 'bulk.pauseIndex')),
@@ -3741,10 +3905,20 @@ window.__ModuleLoader__.load({
       }, [state.settings])
       if (draft === null) return null
       const set = patch => setDraft(current => ({ ...current, ...patch }))
+      const workspaceId = state.target?.workspaceId || ''
+      const workspaceDays = draft.workspaceRetentionDays?.[workspaceId]
+      const setWorkspaceDays = value => setDraft(current => {
+        const map = { ...(current.workspaceRetentionDays || {}) }
+        if (String(value).trim() === '') delete map[workspaceId]
+        else map[workspaceId] = Number(value)
+        return { ...current, workspaceRetentionDays: map }
+      })
       const save = () => controller.saveSettings({
         snapshotsEnabled: draft.snapshotsEnabled === true,
         secureStorage: draft.secureStorage === true && state.secureStorageAvailable === true,
         maxFileMiB: Number(draft.maxFileMiB), maxSessionMiB: Number(draft.maxSessionMiB), expiryDays: Number(draft.expiryDays),
+        jobRetentionDays: Number(draft.jobRetentionDays),
+        workspaceRetentionDays: draft.workspaceRetentionDays || {},
         excludePatterns: String(draft.excludePatterns || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean),
       })
       return h('details', { className: 'dsh-asc-v13-settings' },
@@ -3756,6 +3930,8 @@ window.__ModuleLoader__.load({
           h('label', null, t('bulk.maxFile'), h('input', { type: 'number', min: 1, max: 1024, value: draft.maxFileMiB, onChange: event => set({ maxFileMiB: event.target.value }) })),
           h('label', null, t('bulk.maxSession'), h('input', { type: 'number', min: 1, max: 8192, value: draft.maxSessionMiB, onChange: event => set({ maxSessionMiB: event.target.value }) })),
           h('label', null, t('bulk.expiryDays'), h('input', { type: 'number', min: 1, max: 3650, value: draft.expiryDays, onChange: event => set({ expiryDays: event.target.value }) })),
+          h('label', null, t('bulk.settingsWorkspaceExpiry'), h('input', { type: 'number', min: 1, max: 3650, placeholder: String(draft.expiryDays), value: workspaceDays ?? '', onChange: event => setWorkspaceDays(event.target.value) })),
+          h('label', null, t('bulk.settingsJobRetention'), h('input', { type: 'number', min: 1, max: 3650, value: draft.jobRetentionDays ?? 7, onChange: event => set({ jobRetentionDays: event.target.value }) })),
           h('label', { className: 'dsh-asc-v13-wide' }, t('bulk.excludePatterns'), h('textarea', { value: draft.excludePatterns, spellCheck: false, onChange: event => set({ excludePatterns: event.target.value }) })),
         ),
         h('div', { className: 'dsh-asc-v13-actions' },
@@ -3777,27 +3953,34 @@ window.__ModuleLoader__.load({
       let queued = 0
       let failed = 0
       let completed = 0
+      let cancelled = 0
       for (const target of job.targets) {
         if (target.status === 'processing') processing += 1
         else if (target.status === 'queued') queued += 1
         else if (target.status === 'failed') failed += 1
+        else if (target.status === 'cancelled') cancelled += 1
         else completed += 1
       }
-      const percent = job.targets.length > 0 ? Math.round((completed + failed) / job.targets.length * 100) : 0
-      const pendingReconciliation = Number(job.summary?.pendingReconciliation) || 0
+      const percent = job.targets.length > 0 ? Math.round((completed + failed + cancelled) / job.targets.length * 100) : 0
+      const terminal = ['completed', 'completed_with_warnings', 'failed', 'cancelled'].includes(job.status)
+      const failedTargets = job.targets.filter(target => target.status === 'failed').map(target => target.sessionId)
       return h(React.Fragment, null,
         h('p', { className: 'dsh-asc-bulk-intro' }, t('bulk.jobWorkspace', { workspace: job.workspaceTitle || state.target?.workspaceTitle || '—' })),
         h('div', { className: 'dsh-asc-v13-panel' },
           h('strong', { role: 'status', 'aria-live': 'polite' }, t('bulk.jobOverall', { status: jobStatusLabel(t, job.status) })),
-          h('div', null, t('bulk.jobCounts', { completed, processing, queued, failed })),
+          h('div', null, `${t('bulk.jobCounts', { completed, processing, queued, failed })}${cancelled > 0 ? ` · ${t('bulk.jobCancelled')} ${cancelled}` : ''}`),
           h('div', { className: 'dsh-asc-v13-progress', 'aria-hidden': 'true' }, h('span', { style: { width: `${percent}%` } })),
           state.jobError && h('div', { role: 'alert' }, t('bulk.jobUnconfirmed')),
-          pendingReconciliation > 0 && h('div', { role: 'note' }, t('bulk.jobPendingReconciliation', { count: pendingReconciliation })),
+          job.cancelRequested && !terminal && h('div', { role: 'note' }, t('bulk.jobCancelRequested')),
+          h('div', { className: 'dsh-asc-v13-actions' },
+            !terminal && queued > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: state.jobControlBusy === true, onClick: () => controller.controlJob('cancel') }, t('bulk.jobCancelQueued', { count: queued })),
+            terminal && failed > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: state.jobControlBusy === true, onClick: () => controller.controlJob('retry') }, t('bulk.jobRetryFailed', { count: failed })),
+          ),
         ),
         h('ul', { className: 'dsh-asc-v13-job-list' },
           job.targets.map(target => h('li', { key: target.sessionId },
-            h('span', null, h('strong', null, target.title || t('dialog.untitled')), h('br'), t('bulk.jobSelected', { count: target.selectedCount || 0 })),
-            h('span', { 'aria-label': `${target.status}: ${target.title || target.sessionId}` }, jobStatusLabel(t, target.status), target.error?.code ? ` · ${target.error.code}` : '', target.result?.warnings?.length ? ` · ${target.result.warnings.join(', ')}` : ''),
+            h('span', null, h('strong', null, target.title || t('dialog.untitled')), h('br'), t('bulk.jobSelected', { count: target.selectedCount || 0 }), target.attempts > 1 ? ` · ${t('bulk.jobAttempts', { count: target.attempts })}` : ''),
+            h('span', { 'aria-label': `${target.status}: ${target.title || target.sessionId}` }, jobStatusLabel(t, target.status), target.error?.code ? ` · ${target.error.code}` : '', target.result?.skipped?.length ? ` · ${t('notice.notRemoved')} ${target.result.skipped.length}` : '', target.result?.reconciliation ? ` · ${t('bulk.jobOutcome')}: ${target.result.reconciliation.projection} / ${target.result.reconciliation.search}` : ''),
           )),
         ),
       )
@@ -3805,13 +3988,70 @@ window.__ModuleLoader__.load({
 
     function LatestJobSummary({ state, t }) {
       const latest = state.jobHistory?.[0]
-      if (latest === undefined || !['completed', 'completed_with_warnings', 'failed'].includes(latest.status)) return null
+      if (latest === undefined || !['completed', 'completed_with_warnings', 'failed', 'cancelled'].includes(latest.status)) return null
       let completed = 0
       let failed = 0
       for (const target of latest.targets) { if (target.status === 'completed') completed += 1; else if (target.status === 'failed') failed += 1 }
       return h('div', { className: 'dsh-asc-v13-panel', role: 'status', 'aria-live': 'polite' },
         h('strong', null, t('bulk.jobTitle')), ' · ', jobStatusLabel(t, latest.status), ' · ',
         t('bulk.jobCounts', { completed, processing: 0, queued: 0, failed }),
+      )
+    }
+
+    function MaintenanceCenter({ state, controller, t }) {
+      const maintenance = state.maintenance
+      if (maintenance === null || maintenance === undefined) return null
+      const jobs = Array.isArray(maintenance.jobs) ? maintenance.jobs.slice(0, 12) : []
+      const snapshots = maintenance.snapshots || {}
+      const security = maintenance.securityAvailable === true
+      const busy = state.maintenanceBusy === true
+      const pendingProjection = Number(maintenance.reconciliation?.pendingSessions) || 0
+      const terminal = status => ['completed', 'completed_with_warnings', 'failed', 'cancelled'].includes(status)
+      return h('details', { className: 'dsh-asc-v13-settings' },
+        h('summary', null, t('maintenance.title')),
+        h('div', { className: 'dsh-asc-v13-panel' },
+          h('strong', null, t('maintenance.jobs')),
+          jobs.length === 0 ? h('p', null, t('maintenance.noJobs')) : h('ul', { className: 'dsh-asc-v13-job-list' }, jobs.map(job => {
+            const queued = job.targets.filter(target => target.status === 'queued').length
+            const failed = job.targets.filter(target => target.status === 'failed').length
+            const completed = job.targets.filter(target => target.status === 'completed').length
+            return h('li', { key: job.id },
+              h('span', null, h('strong', null, job.workspaceTitle || job.title || job.id), h('br'), `${jobStatusLabel(t, job.status)} · ${t('bulk.jobCounts', { completed, processing: job.targets.filter(target => target.status === 'processing').length, queued, failed })}`),
+              h('span', { className: 'dsh-asc-v13-actions' },
+                !terminal(job.status) && queued > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy, onClick: () => controller.controlMaintenanceJob(job.id, 'cancel') }, t('bulk.jobCancelQueued', { count: queued })),
+                terminal(job.status) && failed > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy, onClick: () => controller.controlMaintenanceJob(job.id, 'retry') }, t('bulk.jobRetryFailed', { count: failed })),
+              ),
+            )
+          })),
+        ),
+        h('div', { className: 'dsh-asc-v13-panel' },
+          h('strong', null, t('maintenance.index')),
+          h(IndexStatusBar, { state: { ...state, indexStatus: maintenance.index }, controller, t }),
+        ),
+        h('div', { className: 'dsh-asc-v13-panel' },
+          h('strong', null, t('maintenance.snapshots')),
+          h('p', null, t('maintenance.snapshotCounts', { sessions: snapshots.sessions || 0, plaintext: snapshots.plaintext || 0, encrypted: snapshots.encrypted || 0, bytes: formatBytes(snapshots.bytes || 0) || '0 B' })),
+          (snapshots.expired || 0) > 0 && h('p', null, t('maintenance.snapshotExpired', { count: snapshots.expired })),
+          !security && h('p', { role: 'note' }, t('maintenance.securityUnavailable')),
+          h('div', { className: 'dsh-asc-v13-actions' },
+            (snapshots.plaintext || 0) > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy || !security, onClick: () => controller.maintenanceAction('migrate-snapshots') }, t('maintenance.migrate')),
+            (snapshots.encrypted || 0) > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy || !security, onClick: () => controller.maintenanceAction('rotate-key') }, t('maintenance.rotate')),
+            (snapshots.sessions || 0) > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy, onClick: () => { if (typeof window.confirm !== 'function' || window.confirm(t('maintenance.purgeConfirm'))) controller.maintenanceAction('purge-snapshots') } }, t('maintenance.purge')),
+            (snapshots.expired || 0) > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy, onClick: () => controller.maintenanceAction('expire-snapshots') }, t('maintenance.expire')),
+          ),
+        ),
+        h('div', { className: 'dsh-asc-v13-panel' },
+          h('strong', null, t('maintenance.reconciliation')),
+          pendingProjection === 0 ? h('p', null, t('maintenance.projectionVerified')) : h('p', null, t('maintenance.projectionPending', { count: pendingProjection })),
+          h('p', null, maintenance.reconciliation?.search === 'disabled' ? t('maintenance.searchDisabled') : t('maintenance.searchAutomatic')),
+          pendingProjection > 0 && h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy, onClick: () => controller.maintenanceAction('retry-maintenance') }, t('maintenance.retry')),
+        ),
+        h('div', { className: 'dsh-asc-v13-actions' },
+          h('button', { type: 'button', className: 'dsh-asc-button dsh-asc-v13-small', disabled: busy, onClick: () => controller.refreshMaintenance() }, t('maintenance.refresh')),
+          busy && h('span', { role: 'status' }, t('maintenance.busy')),
+          !busy && state.maintenanceMessage === 'done' && h('span', { role: 'status' }, t('maintenance.done')),
+          !busy && state.maintenanceMessage === 'failed' && h('span', { role: 'alert' }, t('maintenance.failed')),
+        ),
       )
     }
 
@@ -3899,6 +4139,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-asc-v13-panel' }, t('bulk.scopeLabel', { workspace })),
           h(IndexStatusBar, { state, controller, t }),
           h(LatestJobSummary, { state, t }),
+          h(MaintenanceCenter, { state, controller, t }),
           h('div', { className: 'dsh-asc-empty' },
             h('span', { className: 'dsh-asc-empty-icon', 'aria-hidden': 'true' }, h(SuccessIcon)),
             h('h3', { className: 'dsh-asc-empty-title' }, t('bulk.noArchivedTitle')),
@@ -3918,6 +4159,7 @@ window.__ModuleLoader__.load({
         h(IndexStatusBar, { state, controller, t }),
         h(LatestJobSummary, { state, t }),
         h(SnapshotSettingsPanel, { state, controller, t }),
+        h(MaintenanceCenter, { state, controller, t }),
         h('div', { className: 'dsh-asc-bulk-search' },
           h('input', {
             type: 'search', className: 'dsh-asc-bulk-input', value: state.query,

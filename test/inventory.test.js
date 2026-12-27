@@ -33,9 +33,17 @@ async function fixture(t, { transcripts = {}, archived = [], workspaces = [], sc
     snapshots.set(id, { header: { id }, location: { kind: 'jsonl', path: file } })
   }
   const ledger = new ArtifactLedger(home)
+  const environments = new Map()
+  const registered = workspaces.map(workspace => {
+    if (typeof workspace.defaultEnvironmentId === 'string') return workspace
+    const id = `env-${workspace.id}`
+    environments.set(id, { id, resources: [...(workspace.directories ?? [workspace.path])].filter(Boolean).map(path => ({ kind: 'dir', path })) })
+    const { path, ...rest } = workspace
+    return { ...rest, defaultEnvironmentId: id }
+  })
   const ctx = {
     logger: { warn() {}, info() {}, error() {} },
-    workspaceRegistry: { archivedSessionIds: archived, list: () => workspaces },
+    workspaceRegistry: { archivedSessionIds: archived, list: () => registered, environments: { get: id => environments.get(id) } },
     sessionPersistence: { list: async () => [...snapshots.values()], stat: async id => snapshots.get(id) },
     get(name) {
       if (name === 'schedule') return { catalog: async () => schedule }
@@ -99,7 +107,7 @@ test('bulk inventory is workspace scoped and combines shared files, tasks and at
   const created = inventory.groups.find(group => group.id === 'created')
   assert.equal(created.items.length, 1, 'the same created file is one combined entry')
   assert.equal(created.items[0].sessionCount, 2)
-  assert.deepEqual(created.items[0].owners, [{ sessionId: 's1', originalId: created.items[0].originalId }])
+  assert.deepEqual(created.items[0].owners.map(owner => owner.sessionId).sort(), ['s1', 's2'])
   const tasks = inventory.groups.find(group => group.id === 'tasks')
   assert.equal(tasks.items.length, 1)
   assert.equal(tasks.items[0].sessionCount, 2)
@@ -139,4 +147,30 @@ test('conflicting original versions disable bulk restore and emit a deduplicated
   assert.equal(inventory.summary.restoreCount, 0)
   // Neither original was overwritten by inventory construction.
   assert.equal(await readFile(file, 'utf8'), 'version-two')
+})
+
+test('workspace environments register every directory as a root and exact summaries back the filters', async t => {
+  const firstDir = await mkdtemp(join(tmpdir(), 'asc-multi-main-'))
+  const secondDir = await mkdtemp(join(tmpdir(), 'asc-multi-extra-'))
+  t.after(() => rm(firstDir, { recursive: true, force: true }))
+  t.after(() => rm(secondDir, { recursive: true, force: true }))
+  const ws = { id: 'ws-multi', title: 'Multi directory', directories: [firstDir, secondDir], sessionIds: ['s1'] }
+  const fx = await fixture(t, { transcripts: { s1: [{ type: 'session' }] }, archived: ['s1'], workspaces: [ws] })
+  const extra = join(secondDir, 'from second directory.txt')
+  await writeFile(extra, 'created')
+  const logs = writeTurn('s1', extra, undefined, 'Multi')
+  // writeTurn includes an attachment envelope; use a plain text turn here.
+  logs.pop()
+  await writeFile(fx.snapshots.get('s1').location.path, zstdCompressSync(Buffer.from(logs.map(row => JSON.stringify(row)).join('\n') + '\n')))
+  const built = await fx.host.build('s1')
+  const created = built.view.groups.find(group => group.id === 'created')
+  assert.ok(created, 'an artifact in the second registered directory belongs to the workspace')
+  assert.equal(created.items[0].path, extra)
+  assert.match(created.items[0].subtitle, /Multi directory/)
+  const listed = await fx.host.listArchived('en', 'ws-multi')
+  assert.equal(listed.workspace.path, firstDir)
+  assert.deepEqual(listed.workspace.directories, [firstDir, secondDir])
+  assert.equal(listed.sessions[0].summaryState, 'exact')
+  assert.equal(listed.sessions[0].removableCount, 1)
+  assert.equal(listed.sessions[0].hasTracked, true)
 })
